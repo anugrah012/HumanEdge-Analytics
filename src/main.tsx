@@ -5,7 +5,7 @@ import { BellIcon, BookOpenIcon, CalendarIcon, ChartLineIcon, ChevronsLeftIcon, 
 import "./styles.css";
 import * as api from "./analytics/service";
 import type { AnalyticsFilters } from "./analytics/service";
-import { ActiveUsers, Dashboard } from "./sections";
+import { Dashboard } from "./sections";
 import { ProgressTab } from "./growth";
 import { downloadCsv, Icon, Txt } from "./ui";
 import { GapPage, Period } from "./gap";
@@ -58,7 +58,7 @@ function useQS() {
   return [qs, put] as const;
 }
 // Sidebar items that have a screen; the others do nothing yet.
-const PAGES: Record<string, string> = { Analytics: "", KSA: "gap", "Org Hierarchy": "org", "Training Calendar": "calendar" };
+const PAGES: Record<string, string> = { Analytics: "", KSA: "gap", "Org Hierarchy": "org" };
 
 function App() {
   const [qs, put] = useQS();
@@ -83,7 +83,7 @@ function App() {
   const f: AnalyticsFilters = useMemo(() => ({ from, to, departments: [], roles: [], branches: [] }), [from, to]);
   const fk = JSON.stringify(f);
 
-  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "calendar" ? "Training Calendar" : "Analytics"} · HumanEdge`; }, [page]);
+  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : "Analytics"} · HumanEdge`; }, [page]);
   const tab = qs.get("tab") ?? "engagement";
   const [shut, setShut] = useState(false);
   const menu = useLoop();
@@ -111,13 +111,7 @@ function App() {
           <div className="topbar-right"><BellIcon size={22} className="ai" /><span className="avatar">JD</span></div>
         </header>
         <main className="content">
-          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : page === "calendar" ? <>
-          <div className="page-head">
-            <div><h1><Txt text="Training Calendar" /></h1></div>
-            <div className="head-actions"><Period f={f} put={put} /></div>
-          </div>
-          <div className="grid"><ActiveUsers f={f} fk={fk} chartOnly /></div>
-          </> : <>
+          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : <>
           <div className="page-head">
             <div><h1><Txt text="Analytics" /></h1><p><Txt text="Monitor engagement, course progress and compliance across your learners" delay={200} /></p></div>
             <div className="head-actions">

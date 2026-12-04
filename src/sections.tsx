@@ -42,17 +42,17 @@ function MiniStat<T>({ q, label, pick, i, color, icon: Ico }: { q: Async<T>; lab
   );
 }
 
-export function ActiveUsers({ f, fk, chartOnly }: P & { chartOnly?: boolean }) {
+function ActiveUsers({ f, fk }: P) {
   const q = useAsync(() => api.getActiveUsers(f), [fk]);
   const [g, setG] = useState<Granularity>("daily");
   const tr = useAsync(() => api.getActiveUsers(f, g), [fk, g]);
   const note = (label: string, d: api.DeltaPct, prev: string) => <span className="note" title={`${fmtNum(d.current)} this ${label} vs ${fmtNum(d.previous)} last ${label}`}>{label === "week" ? "Weekly" : "Monthly"} <Delta pct={d.pct} label={prev} /></span>;
   return <>
-    {!chartOnly && <div className="c12 kpi-row">
+    <div className="c12 kpi-row">
     <MiniStat i={0} color="var(--c-blue)" icon={Icon.users} q={q} label="Daily Active Users" pick={d => ({ v: d.dau, total: d.totalLearners })} />
     <MiniStat i={1} color="var(--c-violet)" icon={Icon.users} q={q} label="Weekly Active Users" pick={d => ({ v: d.wau.current, total: d.totalLearners, delta: d.wau.pct, dl: "vs last week" })} />
     <MiniStat i={2} color="var(--c-teal)" icon={Icon.users} q={q} label="Monthly Active Users" pick={d => ({ v: d.mau.current, total: d.totalLearners, delta: d.mau.pct, dl: "vs last month" })} />
-    </div>}
+    </div>
     <Card id="usage-active" className="c12" q={tr} skeleton={260} title="Active Users"
       info={<Explain what="How many learners actively used the platform each day, week and month."
         how={<>A learner counts as active if they did at least one of these:<ul>{api.MEANINGFUL_ACTIONS.map(a => <li key={a}>{a}</li>)}</ul></>} />}
