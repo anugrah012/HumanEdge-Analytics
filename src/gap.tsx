@@ -119,7 +119,9 @@ export function GapPage({ qs, put, f, fk }: { qs: URLSearchParams; put: Put; f: 
   ];
 
   // Client: KPI boxes 2 and 4 open the Learners view filtered to those learners and their domains.
-  const drill = (i: number) => put({ view: "learners", st: i === 1 ? ALLP : "Passed, gap remains", tv: "", dom: "", grp: "", course: "", lr: "", pd: "" }, true);
+  // Selected = Learners view filtered by that KPI. Clicking it again clears the filter and returns to Domains.
+  const kSt = (i: number) => (i === 1 ? ALLP : "Passed, gap remains"), kOn = (i: number) => view === "learners" && st === kSt(i);
+  const drill = (i: number) => put(kOn(i) ? { view: "", st: "" } : { view: "learners", st: kSt(i), tv: "", dom: "", grp: "", course: "", lr: "", pd: "" }, true);
   return <div className="gap-page">
     <div className="page-head">
       <div><h1><Txt text="Knowledge Gap Analysis" /></h1><p><Txt text="Gap to each course's benchmark, by core skill domain" delay={200} /></p></div>
@@ -136,7 +138,7 @@ export function GapPage({ qs, put, f, fk }: { qs: URLSearchParams; put: Put; f: 
       {q.status === "ready" && <span className="muted gap-count">Showing {fmtNum(M)} of {fmtNum(all.length)} learners</span>}
     </div>
     <div className="kpi-row" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
-      {kpis.map(([label, info, v, fmt], i) => <div key={label}><div className={`kpi org-kpi${i % 2 ? " kpi-click" : ""}`} style={{ ["--i" as string]: i }} {...(i % 2 ? { role: "button", tabIndex: 0, onClick: () => drill(i), onKeyDown: (e: { key: string }) => e.key === "Enter" && drill(i) } : {})}>
+      {kpis.map(([label, info, v, fmt], i) => <div key={label}><div className={`kpi org-kpi${i % 2 ? " kpi-click" : ""}`} style={{ ["--i" as string]: i }} {...(i % 2 ? { role: "button", tabIndex: 0, "aria-pressed": kOn(i), onClick: () => drill(i), onKeyDown: (e: { key: string }) => e.key === "Enter" && drill(i) } : {})}>
         <span className="org-kpi-ico">{[<Icon.users />, <Icon.trophy />, <Icon.target />, <Icon.book />][i]}</span>
         <span className="org-kpi-main">
           {q.status === "loading" ? <span className="skel" style={{ height: 28, width: 110 }} />

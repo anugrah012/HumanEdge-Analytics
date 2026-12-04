@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test src/analytics/calc.test.ts"
+    "test": "node --experimental-strip-types --test src/analytics/calc.test.ts",
+    "export": "npm run build && node export.mjs"
   },
   "dependencies": {
     "@animateicons/react": "^0.13.0",
