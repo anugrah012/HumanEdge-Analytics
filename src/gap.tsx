@@ -41,13 +41,15 @@ function build(d: GapData, learners: GapLearner[]): LD[] {
     flags: FLAGS.filter((_, i) => courses.some(c => (i ? c.g.regressed : c.g.alreadyProficient))), notPassed: courses.filter(c => c.g.status === "Not passed").length,
   }));
 }
-const matches = (x: LD, st: string) => !st || st === x.g.status || x.flags.includes(st);
+// KPI drill-down: "Proficient in all" shows only learners whose every domain with results is Proficient.
+const ALLP = "Proficient in all";
+const matches = (x: LD, st: string) => !st || st === x.g.status || x.flags.includes(st) || (st === ALLP && x.g.status === "Proficient");
 /** Learner rows for the Compare › Learners grid: learners with a result matching the status filter, sorted by total gap left. */
 function learnerRows(rows: LD[], st: string) {
   const m = new Map<number, LD[]>();
   for (const r of rows) m.set(r.learner.id, [...(m.get(r.learner.id) ?? []), r]);
   const gap = (rs: LD[]) => rs.reduce((t, r) => t + (r.g.after ?? 0), 0);
-  return [...m.values()].filter(rs => rs.some(r => r.g.status !== "No data" && matches(r, st)))
+  return [...m.values()].filter(rs => rs.some(r => r.g.status !== "No data" && matches(r, st)) && (st !== ALLP || rs.every(r => !r.g.n || r.g.status === "Proficient")))
     .sort((a, b) => gap(b) - gap(a) || a[0].learner.name.localeCompare(b[0].learner.name));
 }
 
@@ -116,6 +118,8 @@ export function GapPage({ qs, put, f, fk }: { qs: URLSearchParams; put: Put; f: 
     ["Learners needing coaching", <Explain what="Learners with at least one domain in “Passed, gap remains”." how="Pass mark ≤ domain current level < required level" />, coaching, v => fmtNum(v), `learners, of ${fmtNum(learnersWith.size)} with results`],
   ];
 
+  // Client: KPI boxes 2 and 4 open the Learners view filtered to those learners and their domains.
+  const drill = (i: number) => put({ view: "learners", st: i === 1 ? ALLP : "Passed, gap remains", tv: "", dom: "", grp: "", course: "", lr: "", pd: "" }, true);
   return <div className="gap-page">
     <div className="page-head">
       <div><h1><Txt text="Knowledge Gap Analysis" /></h1><p><Txt text="Gap to each course's benchmark, by core skill domain" delay={200} /></p></div>
@@ -132,7 +136,7 @@ export function GapPage({ qs, put, f, fk }: { qs: URLSearchParams; put: Put; f: 
       {q.status === "ready" && <span className="muted gap-count">Showing {fmtNum(M)} of {fmtNum(all.length)} learners</span>}
     </div>
     <div className="kpi-row" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
-      {kpis.map(([label, info, v, fmt], i) => <div key={label}><div className="kpi org-kpi" style={{ ["--i" as string]: i }}>
+      {kpis.map(([label, info, v, fmt], i) => <div key={label}><div className={`kpi org-kpi${i % 2 ? " kpi-click" : ""}`} style={{ ["--i" as string]: i }} {...(i % 2 ? { role: "button", tabIndex: 0, onClick: () => drill(i), onKeyDown: (e: { key: string }) => e.key === "Enter" && drill(i) } : {})}>
         <span className="org-kpi-ico">{[<Icon.users />, <Icon.trophy />, <Icon.target />, <Icon.book />][i]}</span>
         <span className="org-kpi-main">
           {q.status === "loading" ? <span className="skel" style={{ height: 28, width: 110 }} />
@@ -257,7 +261,7 @@ function Domains({ q, M, put, open, empty }: { q: Async<LD[]>; M: number; put: P
   return <div className="grid">
     <Card className="c12" i={0} q={q} skeleton={520} title="Gap by domain" sub={`All ${api.DOMAINS.length} domains · sorted by gap left · coverage counts learners`}
       info={<Explain what="Where the biggest remaining gap is, and how far training moved it." how={<>Before / after = average starting and current level of learners with results<br />Gap left = average of learners' domain Gap After<br />Gap closed = Sum of Gap Closed ÷ Sum of Gap Before × 100<br />Proficient = learners with current ≥ required ÷ learners with results</>} note={<>Completed results count by the date of the latest final; In training by enrollment date. Levels for display only:<Levels /></>} />}
-      tools={<div className="chart-key"><span><i style={{ background: "color-mix(in srgb, var(--secondary-600) 30%, var(--neutral-0))" }} />Before</span><span><i style={{ background: "var(--secondary-600)" }} />After</span><span><i style={{ background: "var(--primary-500)" }} />Benchmark</span></div>}>
+      tools={<div className="chart-key"><span><i className="gap-key pre" />Before</span><span><i className="gap-key post" />After</span><span><i className="gap-key req" />Benchmark</span></div>}>
       {rows => {
         const ds = domainRows(rows, M).sort((a, b) => (b.withData ? 2 : b.inTraining ? 1 : 0) - (a.withData ? 2 : a.inTraining ? 1 : 0) || (b.avgAfter ?? 0) - (a.avgAfter ?? 0));
         if (!ds.some(d => d.withData || d.inTraining)) return <None action={empty}>No completed results for these filters</None>;
@@ -287,7 +291,7 @@ function Domains({ q, M, put, open, empty }: { q: Async<LD[]>; M: number; put: P
         </div>;
       }}
     </Card>
-    {LISTS.map(([s, why], i) => { const n = q.data?.filter(r => r.g.status === s).length ?? 0; return <Card key={s} className="c4 gap-list" i={i + 1} q={q} skeleton={220} title={s} sub={`Learner × domain · ${why}`}
+    {LISTS.map(([s, why], i) => { const n = q.data?.filter(r => r.g.status === s).length ?? 0; return <Card key={s} className="c4 gap-list" i={i + 1} q={q} skeleton={220} title={s === "In training" ? "Course in Progress" : s} sub={`Learner × domain · ${why}`}
       tools={n > 0 && <button className="btn-text gap-viewall" onClick={() => put({ view: "learners", st: s }, true)}>View all ({fmtNum(n)}) <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 18 6-6-6-6" /></svg></button>}>
       {rows => {
         const list = rows.filter(r => r.g.status === s).sort((a, b) => (b.g.after ?? b.g.before ?? 0) - (a.g.after ?? a.g.before ?? 0));
@@ -470,11 +474,11 @@ function Learners({ q, st, mx, put, open }: { q: Async<LD[]>; st: string; mx: bo
         const last = Math.max(0, Math.ceil(ls.length / PAGE) - 1), p = Math.min(page, last), shown = ls.slice(p * PAGE, p * PAGE + PAGE);
         const bench = (dn: string) => range([...new Set(rows.filter(r => r.domain === dn && r.g.R !== null).map(r => Math.round(r.g.R!)))]);
         return <>
-          <div className="gap-st-row"><div className="seg gap-st" role="group" aria-label="Filter by status">{["", "Not passed", "Passed, gap remains", "Proficient", "In training"].map(s =>
-            <button key={s} data-s={s ? CELL[s as GapStatus] ?? "flag" : "all"} aria-pressed={s === st} onClick={() => put({ st: s })}><i />{s || "All results"} <b>({fmtNum(live.filter(r => matches(r, s)).length)})</b></button>)}</div>
+          <div className="gap-st-row"><div className="seg gap-st" role="group" aria-label="Filter by status">{["", "Not passed", "Passed, gap remains", "Proficient", "In training", ...(st === ALLP ? [ALLP] : [])].map(s =>
+            <button key={s} data-s={s ? CELL[s as GapStatus] ?? "flag" : "all"} aria-pressed={s === st} onClick={() => put({ st: s })}><i />{s === "In training" ? "Course in Progress" : s || "All results"} <b>({fmtNum(live.filter(r => matches(r, s)).length)})</b></button>)}</div>
             {!mx && <span className="gap-search"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input className="sel search" type="search" placeholder="Search learner" aria-label="Search learner" value={find} onChange={e => setFind(e.target.value)} /></span>}</div>
-          {!mx ? <DataTable label="Learner results" query="" size={10} sort0={6} desc0 rows={live.filter(r => matches(r, st) && r.learner.name.toLowerCase().includes(find.trim().toLowerCase()))} cols={ldCols(open, true)} onRow={setCell} /> : <>
+          {!mx ? <DataTable label="Learner results" query="" size={10} sort0={6} desc0 rows={live.filter(r => matches(r, st) && (st !== ALLP || ls.some(rs => rs[0].learner.id === r.learner.id)) && r.learner.name.toLowerCase().includes(find.trim().toLowerCase()))} cols={ldCols(open, true)} onRow={setCell} /> : <>
           <div className="scroll-grid gap-matrix"><table>
             <thead><tr><th>Learner</th>{api.DOMAINS.map(dn => <th key={dn}>{dn}<small>Benchmark {bench(dn)}</small></th>)}</tr></thead>
             <tbody>{shown.map((rs, li) => <tr key={rs[0].learner.id}>

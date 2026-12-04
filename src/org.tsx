@@ -99,8 +99,8 @@ export function OrgPage({ qs, put }: { qs: URLSearchParams; put: Put }) {
     </div>
 
     {view === "table" ? <TableView q={q} org={org} people={people} qs={qs} put={put} useUp={useUp} />
-      : <div className="grid"><Card className="c12" title="Structure" sub="Click a province, branch or department to see its team and who reviews them" info={<Rules />} q={q} skeleton={560} tools={<Key />}>
-        {o => <Chart org={o} people={people} useUp={useUp} open={open} />}</Card></div>}
+      : <div className="grid"><Card className="c12" title="Structure" sub="Click a node to open the next level. Click a branch or department to see its team and who reviews them" info={<Rules />} q={q} skeleton={560}>
+        {o => <Chart org={o} open={open} qs={qs} put={put} />}</Card></div>}
     </>}
   </div>;
 }
@@ -117,50 +117,51 @@ const Rules = () => <>
   <span className="ex-note">The uploaded reviewer list replaces these rules for the people it names. A missing head leaves the people below them without a reviewer.</span>
 </>;
 
-const Key = () => <div className="org-key"><span><i className="prov" />Province</span><span><i className="dept" />Department</span><span><i className="line" />Branch</span><span><i className="miss" />Missing head</span></div>;
 
 // ======================= chart =======================
-function Chart({ org, people, useUp, open }: { org: Org; people: OrgPeople; useUp: boolean; open: (id: string) => void }) {
+// Client (Miro "Mind Map Curved Down"): one tree, curved lines, default shows the bank, Head Office and Branch Network; clicks expand.
+// Laid out in % of the card width so it never scrolls sideways: each row's nodes share the full width.
+// One province open at a time. Branches and departments are leaves: clicking one opens its team in the Table view.
+// Open nodes live in the URL: tree = "ho", "br" or both, prov = open province id.
+type MNode = { id: string; x: number; w?: number; row: number; px?: number; name: string; title: string; miss?: boolean; exp?: boolean; go: () => void };
+const ROW = 92, NODE = 36, ROOT = 52;
+
+function Chart({ org, open, qs, put }: { org: Org; open: (id: string) => void; qs: URLSearchParams; put: Put }) {
   const brs = (p: OrgProvince) => org.units.filter(u => u.province === p.id);
-  const pStaff = (p: OrgProvince) => brs(p).reduce((s, b) => s + size(b), p.head ? 1 : 0);
   const depts = org.units.filter(u => u.kind === "dept"), nBr = org.units.length - depts.length;
-  const brStaff = org.provinces.reduce((s, p) => s + pStaff(p), 0), hoStaff = depts.reduce((s, d) => s + size(d), 0);
-  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const tree = new Set((qs.get("tree") ?? "").split(".").filter(Boolean)), prov = qs.get("prov") ?? "";
+  const flip = (k: string) => { tree.has(k) ? tree.delete(k) : tree.add(k); put({ tree: [...tree].join("."), ...(k === "br" && !tree.has(k) ? { prov: "" } : {}) }); };
+  const head = (u: OrgUnit) => u.head ? `${headTitle(u)}: ${u.head.name} · ${size(u)} staff` : `No ${headTitle(u)}`;
 
-  return <div className="org-chart">
-    <div className="org-top">
-      <div className="org-root"><Ico.bank /><div><b>{org.bank}</b><small>HR Head · {org.hrHead}</small></div></div>
-      <div className="org-stem" />
-      <div className="org-fork">
-        <div><button className="org-node line org-fnode" onClick={() => go("org-br")}><Ico.net /><span><b>Branch Network</b><small>{org.provinces.length} provinces · {nBr} branches · {fmtNum(brStaff)} staff</small></span></button></div>
-        <div><button className="org-node line org-fnode" onClick={() => go("org-ho")}><Ico.ho /><span><b>Head Office</b><small>{depts.length} departments · {fmtNum(hoStaff)} staff</small></span></button></div>
-      </div>
-    </div>
+  const ns: MNode[] = [
+    { id: "ho", x: 25, row: 1, px: 50, name: "Head Office", title: `${depts.length} departments`, exp: tree.has("ho"), go: () => flip("ho") },
+    { id: "br", x: 75, row: 1, px: 50, name: "Branch Network", title: `${org.provinces.length} provinces · ${nBr} branches`, exp: tree.has("br"), go: () => flip("br") },
+  ];
+  const r2: Omit<MNode, "x" | "row">[] = [
+    ...(tree.has("ho") ? depts.map(d => ({ id: d.id, px: 25, name: d.name, title: head(d), miss: !d.head, go: () => open(d.id) })) : []),
+    ...(tree.has("br") ? org.provinces.map(p => ({ id: p.id, px: 75, name: p.name, title: p.head ? `Cluster Head: ${p.head.name} · ${brs(p).length} branches` : "No Cluster Head",
+      miss: !p.head, exp: prov === p.id, go: () => put({ prov: prov === p.id ? "" : p.id }) })) : []),
+  ];
+  // Slot width follows label length (wrapped names count by their longest word), so long single words like "Sudurpashchim" still fit.
+  const wt = r2.map(n => Math.max(10, ...n.name.split(" ").map(w => w.length)) + 2 + (n.exp !== undefined ? 2 : 0)), tot = wt.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  r2.forEach((n, i) => { const w = wt[i] / tot * 100; ns.push({ ...n, row: 2, x: acc + w / 2, w }); acc += w; });
+  const op = ns.find(n => n.id === prov && n.row === 2), kids = op ? brs(org.provinces.find(p => p.id === prov)!) : [];
+  const step = 11, x0 = op ? Math.min(Math.max(op.x - step * (kids.length - 1) / 2, 6), 94 - step * (kids.length - 1)) : 0;
+  kids.forEach((b, i) => ns.push({ id: b.id, row: 3, x: x0 + i * step, px: op!.x, name: b.name, title: head(b), miss: !b.head, go: () => open(b.id) }));
 
-    <section className="org-sec" id="org-br">
-      <header><h4>Branch Network</h4><span>(Province <Arrow /> Cluster Head <Arrow /> Branches. Click any card to open its team.)</span></header>
-      <div className="org-provs">{org.provinces.map((p, i) => <div key={p.id} className="org-prov" style={{ ["--i" as string]: i }}>
-        <button className={`org-node prov${p.head ? "" : " miss"}`} onClick={() => open(p.id)}>
-          <span className="org-pill"><Ico.map />Province</span><b>{p.name}</b>
-          {p.head ? <span className="org-who">{p.head.name}</span> : <Miss>No Cluster Head</Miss>}
-          <dl className="org-kv"><div><dt>Branches</dt><dd>{brs(p).length}</dd></div><div><dt>Staff</dt><dd>{pStaff(p)}</dd></div></dl>
-        </button>
-        <div className="org-kids">{brs(p).map(b => <button key={b.id} className={`org-node ${b.head ? "line" : "miss"}`} onClick={() => open(b.id)}>
-          <span className="org-line"><b>{b.name}</b><small>{size(b)}</small></span>
-          {b.head ? <small>BM · {b.head.name}</small> : <Miss>No Branch Manager</Miss>}
-        </button>)}</div>
-      </div>)}</div>
-    </section>
-
-    <section className="org-sec" id="org-ho">
-      <header><h4>Head Office</h4><span>(Department <Arrow /> Head <Arrow /> Team. The Dept Head reviews the whole department.)</span></header>
-      <div className="org-provs">{depts.map((d, i) => <button key={d.id} className={`org-node dept${d.head ? "" : " miss"}`} style={{ ["--i" as string]: i }} onClick={() => open(d.id)}>
-        <span className="org-kind"><span className="org-pill"><Ico.building />Department</span>{d.id === org.hrDept && <span className="org-tag">HR Head</span>}</span><b>{d.name}</b>
-        {d.head ? <span className="org-who">{d.head.name}</span> : <Miss>No Department Head</Miss>}
-        <dl className="org-kv"><div><dt>Staff</dt><dd>{size(d)}</dd></div></dl>
-      </button>)}</div>
-    </section>
-
+  const rows = Math.max(...ns.map(n => n.row)) + 1, h = (rows - 1) * ROW + NODE;
+  const top = (r: number) => r * ROW + (r ? ROOT - NODE : 0);
+  return <div className="org-mm" style={{ height: h + ROOT - NODE }}>
+    <svg className="org-mm-lines" viewBox={`0 0 100 ${h + ROOT - NODE}`} preserveAspectRatio="none" aria-hidden>
+      {ns.map(n => { const y1 = n.row === 1 ? ROOT : top(n.row - 1) + NODE, y2 = top(n.row), m = (y1 + y2) / 2;
+        return <path key={n.id} d={`M${n.px} ${y1}C${n.px} ${m} ${n.x} ${m} ${n.x} ${y2}`} vectorEffect="non-scaling-stroke" />; })}
+    </svg>
+    <div className="org-root org-mm-root"><Ico.bank /><div><b>{org.bank}</b><small>HR Head · {org.hrHead}</small></div></div>
+    {ns.map((n, i) => <button key={n.id} className={`org-mm-n${n.miss ? " miss" : ""}`} style={{ left: `${n.x}%`, top: top(n.row), ["--i" as string]: i, ...(n.w ? { ["--w" as string]: n.w } : {}) }}
+      title={n.title} aria-expanded={n.exp} aria-label={`${n.name}. ${n.title}`} onClick={n.go}>
+      {n.miss && <Ico.warn />}<span>{n.name}</span>{n.exp !== undefined && <span className="org-tchev" aria-hidden><Ico.chev /></span>}
+    </button>)}
   </div>;
 }
 
@@ -168,7 +169,8 @@ function Chart({ org, people, useUp, open }: { org: Org; people: OrgPeople; useU
 function TableView({ q, org, people, qs, put, useUp }: { q: Async<Org>; org: Org | null; people: OrgPeople; qs: URLSearchParams; put: Put; useUp: boolean }) {
   const ho = qs.get("net") === "ho", gaps = qs.get("gaps") === "1", search = qs.get("q") ?? "", t = search.trim().toLowerCase();
   const hit = (...xs: (string | null | undefined)[]) => !t || xs.some(x => x?.toLowerCase().includes(t));
-  const [shut, setShut] = useState<Set<string>>(new Set());
+  // Client: table view always starts fully collapsed, also with search or "Show gaps only"; null = every province shut.
+  const [shut, setShut] = useState<Set<string> | null>(null);
 
   const prov = (id: string | null) => org?.provinces.find(p => p.id === id);
   // gap = someone in that unit (or a province's missing Cluster Head) has no reviewer
@@ -201,9 +203,9 @@ function TableView({ q, org, people, qs, put, useUp }: { q: Async<Org>; org: Org
           <button className="icon-btn org-all has-tip" aria-label="Collapse all" onClick={() => setShut(new Set(org?.provinces.map(p => p.id)))}>{Ico.fold(true)}<span className="tip" aria-hidden>Collapse all</span></button></span> : undefined}>
         {() => ids.length ? <div className="org-list" role="list">
           {ho ? depts.map(d => <Item key={d.id} on={cur === d.id} onClick={() => pick(d.id)} name={d.name} sub={d.head ? `Head · ${d.head.name}` : null} miss="No Department Head" n={size(d)} />)
-            : tree.map(({ p, brs }) => { const exp = !!t || gaps || !shut.has(p.id); return <div key={p.id} role="listitem">
+            : tree.map(({ p, brs }) => { const exp = !(shut ?? new Set(org?.provinces.map(q => q.id))).has(p.id); return <div key={p.id} role="listitem">
               <div className="org-trow">
-                <button className="org-chev" aria-expanded={exp} aria-label={`${exp ? "Hide" : "Show"} ${p.name} branches`} disabled={!!t || gaps} onClick={() => { const s = new Set(shut); s.has(p.id) ? s.delete(p.id) : s.add(p.id); setShut(s); }}><Ico.chev /></button>
+                <button className="org-chev" aria-expanded={exp} aria-label={`${exp ? "Hide" : "Show"} ${p.name} branches`} onClick={() => { const s = new Set(shut ?? org?.provinces.map(q => q.id)); s.has(p.id) ? s.delete(p.id) : s.add(p.id); setShut(s); }}><Ico.chev /></button>
                 <Item on={cur === p.id} onClick={() => pick(p.id)} name={p.name} sub={p.head ? `Cluster Head · ${p.head.name}` : null} miss="No Cluster Head" bold />
               </div>
               {exp && <div className="org-tkids">{brs.map(b => <Item key={b.id} on={cur === b.id} onClick={() => pick(b.id)} name={b.name} sub={b.head ? `BM · ${b.head.name}` : null} miss="No Branch Manager" n={size(b)} />)}</div>}
