@@ -37,6 +37,17 @@ const mins = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 const ago = (iso: string) => { const m = Math.max(1, Math.round((Date.now() - +new Date(iso)) / 6e4)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} day${Math.round(m / 1440) > 1 ? "s" : ""} ago`; };
 const clock = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const WPS = 1.94; // words a second in the samples (66 words in ~34 s)
+// Render settings for the final video. Size sets the shape; resolution is the short side, so 1080p is 1920 × 1080 or 1080 × 1920.
+type Vid = { fmt: string; ar: string; res: string; fps: number; q: string; p?: number }; // p: render progress 0–1, absent once rendered
+const SIZES: [string, string, string, number][] = [["16:9", "Landscape", "16:9 · Laptop and LMS", 16 / 9], ["9:16", "Vertical", "9:16 · Reels, Stories", 9 / 16],
+  ["4:5", "Portrait", "4:5 · Instagram feed", 4 / 5], ["1:1", "Square", "1:1 · Instagram post", 1]];
+const FORMATS = ["MP4", "WebM", "MOV"], RES: [string, number][] = [["720p", 720], ["1080p", 1080], ["4K", 2160]], FPS = [24, 25, 30, 60], QUALITY = ["Draft", "Standard", "High"];
+const V0: Vid = { fmt: "MP4", ar: "16:9", res: "1080p", fps: 30, q: "Standard" };
+const ratio = (ar: string) => SIZES.find(x => x[0] === ar)![3];
+const dims = (ar: string, res: string) => { const s = RES.find(x => x[0] === res)![1], r = ratio(ar); return r >= 1 ? [Math.round(s * r), s] : [s, Math.round(s / r)]; };
+const px = (ar: string, res: string) => dims(ar, res).join(" × ");
+const same = (a: Vid, b: Vid) => a.fmt === b.fmt && a.ar === b.ar && a.res === b.res && a.fps === b.fps && a.q === b.q;
+const Shape = ({ r }: { r: number }) => { const w = r >= 1 ? 18 : 18 * r, h = r >= 1 ? 18 / r : 18; return svg(<rect x={12 - w / 2} y={12 - h / 2} width={w} height={h} rx="2" />, 18); };
 const focusDock = () => { const el = document.querySelector<HTMLInputElement>(".vc-in"); el?.focus(); el?.scrollIntoView({ block: "nearest" }); };
 
 // ======================= background work =======================
@@ -57,11 +68,11 @@ type Demo = {
   ans: (number | string)[]; drop: string[]; added: Fact[];
   rounds: Rnd[]; edited: string[];
   vr: { voices: Voice[]; note?: string }[]; pick: string;
-  pr: { note: string }[]; checks: number[]; ok: boolean; cues: Cue[];
+  pr: { note: string }[]; checks: number[]; ok: boolean; cues: Cue[]; set: Vid; vids: Vid[];
   at: Record<number, string>;
 };
 const fresh = (): Demo => ({ ans: QUESTIONS.map(() => 0), drop: [], added: [], rounds: [{ scenes: SCRIPT, changed: [] }], edited: [],
-  vr: [{ voices: VOICES }], pick: "", pr: [{ note: "" }], checks: [0, 0, 0], ok: false, cues: CUES, at: { 0: clock() } });
+  vr: [{ voices: VOICES }], pick: "", pr: [{ note: "" }], checks: [0, 0, 0], ok: false, cues: CUES, set: V0, vids: [V0], at: { 0: clock() } });
 
 type J = Job & { work?: Work; d?: Demo; hold?: boolean };
 
@@ -257,7 +268,7 @@ function Workspace({ job, view, put, upd, start, attach }: { job: J; view: strin
   };
   // reopen an approved step: everything after it is made again
   const reopen = (s: number) => {
-    upd(j => ({ ...j, step: s, status: "review", d: j.d && { ...j.d, ok: false, pick: s <= 3 ? "" : j.d.pick, at: Object.fromEntries(Object.entries(j.d.at).filter(([k]) => +k < s)) } }));
+    upd(j => ({ ...j, step: s, status: "review", d: j.d && { ...j.d, ok: false, set: V0, vids: [V0], pick: s <= 3 ? "" : j.d.pick, at: Object.fromEntries(Object.entries(j.d.at).filter(([k]) => +k < s)) } }));
     setAsk(null); put({ s: "" }); toast(`${STEPS[s]} reopened. Approve it again to remake the rest`);
   };
   const pickName = d?.pick ? d.vr[+d.pick.split("-")[0]]?.voices.find(x => x.id === d.pick.split("-")[1])?.name : "";
@@ -563,7 +574,7 @@ function StepVoice({ c }: { c: Ctx }) {
 // ---------- 5. preview ----------
 const CHECKS: [string, string[]][] = [["Voice pace", ["Good as it is", "10% quicker", "A bit slower"]], ["Look and colours", ["Keep this look", "Use our brand colour"]], ["Captions", ["Separate file for the LMS player", "On the video"]]];
 // The clip has its captions burned in, so no caption track here.
-const Video = () => <div className="vc-video"><video id="vc-video" src={previewMp4} poster={thumb} controls preload="metadata" playsInline /></div>;
+const Video = ({ r = 16 / 9 }: { r?: number }) => <div className="vc-video" style={{ ["--r" as string]: r }}><video id="vc-video" src={previewMp4} poster={thumb} controls preload="metadata" playsInline /></div>;
 function StepPreview({ c }: { c: Ctx }) {
   const { d, setD, live, start } = c;
   const [note, setNote] = useState("");
@@ -611,25 +622,50 @@ function StepFinal({ c }: { c: Ctx }) {
   const [dr, setDr] = useState<"cc" | "src" | null>(null);
   const voice = d.vr[+d.pick.split("-")[0]]?.voices.find(x => x.id === d.pick.split("-")[1]) ?? VOICES[2];
   const pub = job.status === "published", img = useRef<HTMLInputElement>(null), [th, setTh] = useState(thumb);
+  const { set, vids } = d, put = (p: Partial<Vid>) => setD(x => ({ ...x, set: { ...x.set, ...p } }));
+  const frames = Math.round(FULL_WORDS / (WPS * voice.rate) * set.fps), busy = vids.some(v => v.p !== undefined), done = vids.findIndex(v => v.p === 1);
+  // ponytail: mock render, ~3 s per video; swap for the render job's progress once connected
+  useEffect(() => { if (!busy) return; const t = setInterval(() => setD(x => ({ ...x, vids: x.vids.map(v => v.p === undefined ? v : { ...v, p: Math.min(1, v.p + .05) }) })), 150); return () => clearInterval(t); }, [busy]);
+  useEffect(() => { if (done < 0) return; const v = vids[done]; sfx.applied(); toast(`Rendered ${v.fmt} · ${px(v.ar, v.res)}`); setD(x => ({ ...x, vids: x.vids.map((y, i) => i === done ? { ...y, p: undefined } : y) })); }, [done]);
+  const render = () => { sfx.play(chime); setD(x => ({ ...x, vids: [...x.vids, { ...x.set, p: 0 }] })); };
+  const twin = vids.find(v => same(v, set)), ready = vids.filter(v => v.p === undefined).length;
   return <div className="grid">
     <div data-seen="" className="card c12 vc-ready">
       <Head n={5} title={pub ? "Published to the course" : "Your video is ready"} sub={pub ? <span className="vc-where">{I.lesson()}{job.lesson}</span> : "Watch it, check the files and compliance, then approve it and add it to a course."}
-        tools={<div className="vc-facts-r"><span>{mins(FULL_WORDS / (WPS * voice.rate))}</span><span>1920 × 1080</span><span>Nepali · {voice.name}</span></div>} />
+        tools={<div className="vc-facts-r"><span>{mins(FULL_WORDS / (WPS * voice.rate))}</span><span>{px(set.ar, set.res)}</span><span>Nepali · {voice.name}</span></div>} />
     </div>
-    <div data-seen="" className="card c8"><Video /></div>
+    <div data-seen="" className="card c8 vc-out"><Video r={ratio(set.ar)} />
+      <div className="rep-grid vc-sizes" role="radiogroup" aria-label="Size">{SIZES.map(([k, l, sub, r]) =>
+        <button key={k} type="button" role="radio" className="rep-opt" aria-checked={set.ar === k} disabled={pub} onClick={() => put({ ar: k })}>
+          <span className="rep-ico"><Shape r={r} /></span><span className="rep-txt"><b>{l}</b><small>{sub}</small></span><i className="rep-radio" /></button>)}</div>
+      <div className="vc-sets">
+        <label className="bt-field"><span className="bt-sub">Format</span><select className="sel" disabled={pub} value={set.fmt} onChange={e => put({ fmt: e.target.value })}>{FORMATS.map(f => <option key={f}>{f}</option>)}</select></label>
+        <label className="bt-field"><span className="bt-sub">Resolution</span><select className="sel" disabled={pub} value={set.res} onChange={e => put({ res: e.target.value })}>{RES.map(([k]) => <option key={k} value={k}>{px(set.ar, k)}</option>)}</select></label>
+        <label className="bt-field"><span className="bt-sub">Frame rate</span><select className="sel" disabled={pub} value={set.fps} onChange={e => put({ fps: +e.target.value })}>{FPS.map(f => <option key={f} value={f}>{f} fps</option>)}</select></label>
+        <label className="bt-field"><span className="bt-sub">Quality</span><select className="sel" disabled={pub} value={set.q} onChange={e => put({ q: e.target.value })}>{QUALITY.map(f => <option key={f}>{f}</option>)}</select></label>
+        <button className="vc-btn blue" disabled={pub || !!twin} title={twin ? "A video with these settings is in Files" : undefined} onClick={render}>{!twin ? <>{I.film()}Render Video</> : twin.p !== undefined ? "Rendering…" : <>{Ico.check(13)}Rendered</>}</button>
+      </div>
+    </div>
     <div data-seen="" className="card c4 vc-files">
       <Side title="Files" />
       <ul>
-        <li>{I.film()}<div><b>Video</b><span>MP4 · 1920 × 1080</span></div><button className="icon-btn vc-sm" aria-label="Download video" title="Download" onClick={() => toast("Download starts here once connected")}>{I.down()}</button></li>
-        <li>{I.cc()}<div><b>Captions</b><span>Nepali · {d.cues.length} lines · separate file</span></div><button className="btn-text" onClick={() => setDr("cc")}>Edit</button></li>
+        {vids.map((v, i) => { const n = SIZES.find(x => x[0] === v.ar)![1];
+          return v.p !== undefined ? <li key={i} className="vc-rend"><span className="bt-spin" /><div><b>Rendering {n.toLowerCase()} · {v.fmt}</b>
+            <span className="vc-rend-t"><span>Frame {Math.round(v.p * frames)} of {frames}</span><span>{Math.round(v.p * 100)}%</span></span>
+            <span className="bar-track"><span className="bar-fill" style={{ width: `${v.p * 100}%`, background: "var(--secondary-500)", animation: "none" }} /></span></div>
+            <button className="btn-text" onClick={() => setD(x => ({ ...x, vids: x.vids.filter((_, k) => k !== i) }))}>Cancel</button></li>
+          : <li key={i}><Shape r={ratio(v.ar)} /><div><b>{v.fmt} · {px(v.ar, v.res)}</b><span>{n} · {v.fps} fps · {v.q}</span></div>
+            <span className="vc-vid-a"><button className="icon-btn vc-sm" aria-label={`Download ${v.fmt} ${px(v.ar, v.res)}`} title="Download" onClick={() => toast("Download starts here once connected")}>{I.down()}</button>
+              {ready > 1 && !pub && <button className="icon-btn vc-sm" aria-label={`Remove ${v.fmt} ${px(v.ar, v.res)}`} title="Remove" onClick={() => setD(x => ({ ...x, vids: x.vids.filter((_, k) => k !== i) }))}>{Ico.x()}</button>}</span></li>; })}
+        <li>{I.cc()}<div><b>Captions</b><span>Nepali · {d.cues.length} lines · separate file</span></div><button className="btn-text" data-f="cc" onClick={() => setDr("cc")}>Edit</button></li>
         <li><img src={th} alt="Thumbnail" className="vc-th" /><div><b>Thumbnail</b><span>1280 × 720</span></div><button className="btn-text" disabled={pub} onClick={() => img.current?.click()}>Replace</button>
           <input ref={img} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) setTh(URL.createObjectURL(f)); }} /></li>
-        <li>{I.shield()}<div><b>Sources</b><span>{FACTS.length} facts from {SOURCES.length} documents</span></div><button className="btn-text" onClick={() => setDr("src")}>View</button></li>
+        <li>{I.shield()}<div><b>Sources</b><span>{FACTS.length} facts from {SOURCES.length} documents</span></div><button className="btn-text" data-f="src" onClick={() => setDr("src")}>View</button></li>
       </ul>
       <button className="vc-comp" role="switch" aria-checked={d.ok} disabled={pub} onClick={() => setD(x => ({ ...x, ok: !x.ok }))}>
         <span className="switch-track" aria-hidden /><span><b>A compliance officer checked the facts</b><small>Needed before it goes live. Use Sources to check each claim.</small></span></button>
       {!pub && <div className="vc-fin-a">
-        <button className="vc-btn" onClick={() => toast("Video, captions, thumbnail and sources download as one zip once connected")}>{I.down()}Download All</button>
+        <button className="vc-btn" onClick={() => toast(`${ready > 1 ? `${ready} videos` : "Video"}, captions, thumbnail and sources download as one zip once connected`)}>{I.down()}Download All</button>
         <button className="bt-rfb" onClick={focusDock}><Orb size={18} />Change the Video</button></div>}
     </div>
     {dr === "cc" && <Captions cues={d.cues} onClose={() => setDr(null)} save={cues => { setD(x => ({ ...x, cues })); setDr(null); sfx.applied(); toast("Captions saved. The video doesn't need to render again"); }} />}
@@ -685,7 +721,7 @@ function Attach({ job, onClose, onDone }: { job: J; onClose: () => void; onDone:
           {mode === "old" && <select className="sel bt-in" aria-label="Lesson" value={les} onChange={e => setLes(e.target.value)}>{lessons.map(l => <option key={l}>{l}</option>)}</select>}
         </div></div>
       <div className="vc-att-f"><span className="bt-lab">Attached automatically</span><ul>
-        <li>{I.film()}<span>{file}.mp4</span><small>1920 × 1080</small></li>
+        {(job.d?.vids ?? [V0]).filter(v => v.p === undefined).map(v => <li key={px(v.ar, v.res) + v.fmt + v.fps + v.q}>{I.film()}<span>{file}_{dims(v.ar, v.res).join("x")}.{v.fmt.toLowerCase()}</span><small>{px(v.ar, v.res)} · {v.fps} fps</small></li>)}
         <li>{I.cc()}<span>{file}.ne.srt</span><small>Captions</small></li>
         <li>{I.img()}<span>{file}_thumb.png</span><small>1280 × 720</small></li></ul></div>
       <p className="vc-att-n">{I.lesson()}<span>{name ? <>Goes into <b>{course} › {mod} › {name}</b>{mode === "old" ? ". The video already there is replaced." : "."}</> : "Give the lesson a title."}</span></p>
@@ -717,7 +753,7 @@ function Dock({ step, c, next, label, ok = true, done, approve, mode }: { step: 
       { re: /\b(play|hear|listen to)\b.*?\b(option )?(a|b|c|leda|kore|charon)\b/i, label: (m: RegExpMatchArray) => `Playing ${m[3].length === 1 ? `option ${m[3].toUpperCase()}` : m[3]}`, run: (m: RegExpMatchArray) => { const k = voiceKey(m[3].toLowerCase()); click(`[data-voice="${k}"] .vc-play`); } },
       { re: /\b(choose|select|pick)\b.*?\b(option )?(a|b|c|leda|kore|charon)\b/i, label: (m: RegExpMatchArray) => `Choosing ${m[3].length === 1 ? `option ${m[3].toUpperCase()}` : m[3]}`, run: (m: RegExpMatchArray) => setD(x => ({ ...x, pick: voiceKey(m[3].toLowerCase()) })), confirm: true }] : []),
     ...(step === 4 ? [{ re: /\b(play|watch)\b/i, label: "Playing the preview", run: () => (document.getElementById("vc-video") as HTMLVideoElement | null)?.play() }] : []),
-    ...(step === 5 ? [{ re: /\bcaption|subtitle/i, label: "Opened captions", run: () => click(".vc-files li:nth-child(2) .btn-text") }, { re: /\bsource/i, label: "Opened sources", run: () => click(".vc-files li:nth-child(4) .btn-text") }] : []),
+    ...(step === 5 ? [{ re: /\bcaption|subtitle/i, label: "Opened captions", run: () => click("[data-f=cc]") }, { re: /\bsource/i, label: "Opened sources", run: () => click("[data-f=src]") }] : []),
   ];
   // anything that isn't a command is feedback for this step
   const note = (s: string) => {
