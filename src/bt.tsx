@@ -37,7 +37,7 @@ const Ico = {
 
 // AI mark: glass orb (colour blobs drifting under a frosted lens). think = faster + soft glow.
 const STAR = <svg className="bt-star" viewBox="0 0 24 24" aria-hidden><path d="M12 1.5C12.9 8.6 15.4 11.1 22.5 12 15.4 12.9 12.9 15.4 12 22.5 11.1 15.4 8.6 12.9 1.5 12 8.6 11.1 11.1 8.6 12 1.5Z" /></svg>;
-function Orb({ size = 44, state, children }: { size?: number; state?: "think"; children?: ReactNode }) {
+export function Orb({ size = 44, state, children }: { size?: number; state?: "think"; children?: ReactNode }) {
   return <span className={`bt-orb${state ? " " + state : ""}`} style={{ ["--size" as string]: `${size}px` }}>
     <span className="bt-lens"><i /><i /><i /><b />{children ?? STAR}</span></span>;
 }
@@ -384,6 +384,7 @@ function LoadStep({ pick, done }: { pick: Pick; done: () => void }) {
 // k = ms since filling started; each field gets its own slot in reading order, so it lands one at a time. null = done (fields editable).
 function FormStep({ test, setTest, ai, regen, close }: { test: Test; setTest: (f: (t: Test | null) => Test | null) => void; ai: Pick | null; regen: () => void; close: () => void }) {
   const [k, setK] = useState<number | null>(ai && !reduce ? 0 : null);
+  const [ok, setOk] = useState(!ai); // AI draft must be accepted before assigning; manual tests start accepted
   const total = useRef(0), beat = useRef(false), tocks = useRef(0), picks = useRef(0), last = useRef(-1), fin = useRef(false), typing = k !== null;
   useEffect(() => {
     if (!typing) return;
@@ -464,7 +465,7 @@ function FormStep({ test, setTest, ai, regen, close }: { test: Test; setTest: (f
   return <>
     {ai && <div className="bt-banner" role="status">
       <Orb size={28} state={typing ? "think" : undefined} />
-      <p>{typing ? <>Writing the test for <b>{ai.title}</b>…</> : <>Drafted by AI for <b>{ai.title}</b> · {test.qs.length} questions · {ai.diff}. Check every question before assigning learners.</>}</p>
+      <p>{typing ? <>Writing the test for <b>{ai.title}</b>…</> : <>Drafted by AI for <b>{ai.title}</b> · {test.qs.length} questions · {ai.diff}. {ok ? "Accepted. Ready to assign learners." : "Check every question, then accept all."}</>}</p>
       {typing ? <button className="btn-text push" onClick={() => setK(null)}>Skip{Ico.skip()}</button> : <button className="btn-text push" onClick={regen}>{Ico.redo()}Regenerate</button>}
     </div>}
 
@@ -545,8 +546,12 @@ function FormStep({ test, setTest, ai, regen, close }: { test: Test; setTest: (f
 
     <div className="bt-foot">
       <button className="btn-ghost bt-cancel" onClick={close}>Cancel</button>
-      <button className="btn-ghost push" disabled={typing} onClick={() => toast("Assign learners isn't built yet")}>Assign Learners (0)</button>
-      <button className="btn-primary" disabled={typing} onClick={() => toast("Preview isn't built yet")}>Preview</button>
+      {ok ? <>
+        <button className="btn-ghost push bt-in-pop" onClick={() => toast("Assign learners isn't built yet")}>Assign Learners (0)</button>
+        <button className="btn-primary bt-in-pop" style={{ ["--i" as string]: 1 }} onClick={() => toast("Preview isn't built yet")}>Preview</button>
+      </> : <button className="bt-accept push" disabled={typing || working} data-burst
+        onClick={e => { sfx.unlock(); sfx.applied(); burst(e.currentTarget, e).then(() => setOk(true)); }}>
+        <Orb size={22} />Accept all{Ico.check(16)}</button>}
     </div>
   </>;
 }

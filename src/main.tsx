@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { IconHandle } from "@animateicons/react";
-import { BellIcon, BookOpenIcon, CalendarIcon, ChartLineIcon, ChevronsLeftIcon, EllipsisIcon, LayoutGridIcon, LightbulbIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon, UsersIcon } from "@animateicons/react/lucide";
+import { BellIcon, BookOpenIcon, BrainIcon, CalendarIcon, ChartLineIcon, ChevronsLeftIcon, EllipsisIcon, LayoutGridIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon, UsersIcon } from "@animateicons/react/lucide";
 import "./styles.css";
 import * as api from "./analytics/service";
 import type { AnalyticsFilters } from "./analytics/service";
@@ -11,6 +11,7 @@ import { downloadCsv, Icon, Txt } from "./ui";
 import { GapPage, Period } from "./gap";
 import { OrgPage } from "./org";
 import { BenchmarkPage } from "./bt";
+import { PsyPage } from "./psy";
 import { startMotion } from "./motion";
 import { burst, startBurst } from "./burst";
 
@@ -25,7 +26,7 @@ async function exportCsv(f: AnalyticsFilters) {
 }
 
 type AIcon = typeof BellIcon;
-const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Learners", UsersIcon], ["Benchmarking Test", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Training Calendar", CalendarIcon], ["Publishing Notices", BellIcon], ["Feature Request", LightbulbIcon], ["Others", EllipsisIcon], ["Config", SettingsIcon]];
+const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Learners", UsersIcon], ["Benchmarking Test", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Training Calendar", CalendarIcon], ["Publishing Notices", BellIcon], ["Psychometric Test", BrainIcon], ["Others", EllipsisIcon], ["Config", SettingsIcon]];
 
 /** Icon keeps playing while hovered; stops on leave, or when `off` (e.g. the row becomes the selected one). */
 function useLoop(off?: boolean) {
@@ -59,7 +60,7 @@ function useQS() {
   return [qs, put] as const;
 }
 // Sidebar items that have a screen; the others do nothing yet.
-const PAGES: Record<string, string> = { Analytics: "", "Benchmarking Test": "bt", KSA: "gap", "Org Hierarchy": "org" };
+const PAGES: Record<string, string> = { Analytics: "", "Benchmarking Test": "bt", KSA: "gap", "Org Hierarchy": "org", "Psychometric Test": "psy" };
 
 function App() {
   const [qs, put] = useQS();
@@ -84,7 +85,7 @@ function App() {
   const f: AnalyticsFilters = useMemo(() => ({ from, to, departments: [], roles: [], branches: [] }), [from, to]);
   const fk = JSON.stringify(f);
 
-  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Benchmarking Test" : "Analytics"} · HumanEdge`; }, [page]);
+  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Benchmarking Test" : page === "psy" ? "Psychometric Assessment" : "Analytics"} · HumanEdge`; }, [page]);
   const tab = qs.get("tab") ?? "engagement";
   const [shut, setShut] = useState(false);
   const menu = useLoop();
@@ -112,7 +113,7 @@ function App() {
           <div className="topbar-right"><BellIcon size={22} className="ai" /><span className="avatar">JD</span></div>
         </header>
         <main className="content">
-          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : page === "bt" ? <BenchmarkPage /> : <>
+          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : page === "bt" ? <BenchmarkPage /> : page === "psy" ? <PsyPage qs={qs} put={put} /> : <>
           <div className="page-head">
             <div><h1><Txt text="Analytics" /></h1><p><Txt text="Monitor engagement, course progress and compliance across your learners" delay={200} /></p></div>
             <div className="head-actions">
