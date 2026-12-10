@@ -14,7 +14,7 @@ import * as sfx from "./sfx";
 
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const svg = (d: ReactNode, s = 16) => <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>;
-const Ico = {
+export const Ico = {
   spark: (s = 16) => svg(<path d="M12 3.5 13.8 9a2 2 0 0 0 1.2 1.2l5.5 1.8-5.5 1.8a2 2 0 0 0-1.2 1.2L12 20.5 10.2 15A2 2 0 0 0 9 13.8L3.5 12 9 10.2A2 2 0 0 0 10.2 9z" />, s),
   mic: (s = 16) => svg(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></>, s),
   stop: () => svg(<rect x="7" y="7" width="10" height="10" rx="2" />, 22),
@@ -43,7 +43,7 @@ export function Orb({ size = 44, state, children }: { size?: number; state?: "th
 }
 
 // Live transcript: each new word blurs in fast; the newest few stay faintly soft and sharpen as more words arrive.
-function Words({ text }: { text: string }) {
+export function Words({ text }: { text: string }) {
   const t = text.split(/(\s+)/), d = t.map(() => 0);
   for (let i = t.length - 1, n = 0; i >= 0 && n < 4; i--) if (t[i].trim()) d[i] = ++n;
   return <>{t.map((w, i) => w.trim() ? <span key={i} className="bt-w" style={d[i] ? { filter: `blur(${(5 - d[i]) * .15}px)`, opacity: .7 + d[i] * .07 } : undefined}>{w}</span> : w)}</>;
@@ -52,7 +52,7 @@ function Words({ text }: { text: string }) {
 // Light wave above the mic, shown only while recording: the playground's "Strands" (7 glowing lines), unchanged
 // except for the light background (centre stop is the palette blue) and the motion: every strand moves at the same
 // phase speed (w = SPEED * k), so the whole weave glides right to left as one, at a steady pace, instead of bobbing.
-function Wave() {
+export function Wave() {
   const cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = cv.current!, g = el.getContext("2d")!, cs = getComputedStyle(el);
@@ -228,9 +228,9 @@ const SRC = (window as unknown as { SpeechRecognition?: new () => SR; webkitSpee
   ?? (window as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
 
 // Speech to text, shared by the job description and the question refine box. sample = the demo transcript.
-function useVoice(text: string, setText: (s: string) => void, sample: string) {
+export function useVoice(text: string, setText: (s: string) => void, sample: string) {
   const [live, setLive] = useState(false), [interim, setInterim] = useState(""), [demo, setDemo] = useState(false);
-  const rec = useRef<SR | null>(null), base = useRef(""), prev = useRef(""), timer = useRef(0);
+  const rec = useRef<SR | null>(null), base = useRef(""), prev = useRef(""), timer = useRef(0), mid_ = useRef("");
   useEffect(() => () => { rec.current?.stop(); clearInterval(timer.current); }, []);
 
   // No speech API (Safari, Firefox) or mic blocked: type a demo transcript instead, so the flow still shows.
@@ -247,17 +247,19 @@ function useVoice(text: string, setText: (s: string) => void, sample: string) {
       let fin = "", mid = "";
       for (let i = e.resultIndex; i < e.results.length; i++) (e.results[i].isFinal ? (fin += e.results[i][0].transcript) : (mid += e.results[i][0].transcript));
       if (fin) { base.current += fin.trim() + " "; setText(base.current); }
-      setInterim(mid);
+      mid_.current = mid; setInterim(mid);
     };
     // mic blocked, no mic, or no speech service (e.g. Electron): fall back to the demo transcript
     let failed = false;
     r.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") { failed = true; toast(e.error === "not-allowed" ? "Microphone blocked. Showing a demo transcript" : "Voice input unavailable. Showing a demo transcript"); } };
-    r.onend = () => { setInterim(""); if (failed) fake(); else setLive(false); };
+    // the last words arrive after stop(): keep any unfinished phrase, then end live so callers see the full text
+    r.onend = () => { if (mid_.current.trim()) { base.current += mid_.current.trim() + " "; setText(base.current); } mid_.current = ""; rec.current = null; setInterim(""); if (failed) fake(); else setLive(false); };
     r.start(); setLive(true);
   };
-  const stop = () => { rec.current?.stop(); clearInterval(timer.current); setLive(false); setInterim(""); };
+  // real recognition: live turns false in onend, after the final result; demo: right away
+  const stop = () => { clearInterval(timer.current); if (rec.current) return rec.current.stop(); setLive(false); setInterim(""); };
   // X: while recording, drop this take (back to the text before it); after, clear everything
-  const discard = () => { const was = live; if (rec.current) rec.current.onresult = null; stop(); setText(was ? prev.current : ""); };
+  const discard = () => { const was = live, r = rec.current; if (r) { r.onresult = null; r.onend = () => { rec.current = null; setLive(false); setInterim(""); }; } mid_.current = ""; stop(); setText(was ? prev.current : ""); };
   return { live, interim, demo, start, stop, discard };
 }
 
@@ -355,7 +357,7 @@ function AskStep({ jd, src, pick, setPick, back, next }: { jd: string; src: stri
   </>;
 }
 
-function Msg({ i, q, children }: { i: number; q?: string; children: ReactNode }) {
+export function Msg({ i, q, children }: { i: number; q?: string; children: ReactNode }) {
   return <div className="bt-msg" style={{ ["--i" as string]: i, ["--mi" as string]: i }}>
     <Orb size={28} />
     <div className="bt-msg-b">{q ? <><p className="bt-q-l">{q}</p>{children}</> : <p>{children}</p>}</div>
@@ -597,10 +599,10 @@ function changes(a: Q, b: Q): [string, string, string][] {
 }
 
 // fluid-button label (.org-btn, as on the KSA Date button): slides up to a second copy on hover
-const Fl = ({ t }: { t: string }) => <span className="org-btn-l nosplit" aria-hidden><span>{t}</span><span>{t}</span></span>;
+export const Fl = ({ t }: { t: string }) => <span className="org-btn-l nosplit" aria-hidden><span>{t}</span><span>{t}</span></span>;
 
 // bubble burst: dots fly out from the parent and vanish
-const Pop = () => <span className="bt-pop" aria-hidden>{Array.from({ length: 10 }, (_, k) => <i key={k} style={{ ["--k" as string]: k }} />)}</span>;
+export const Pop = () => <span className="bt-pop" aria-hidden>{Array.from({ length: 10 }, (_, k) => <i key={k} style={{ ["--k" as string]: k }} />)}</span>;
 
 function Refine({ n, q, work, done, send, close, undo, again, dismiss }: { n: number; q: Q; work?: { c: string; step: number }; done?: { c: string; before: Q };
   send: (c: string) => void; close: () => void; undo: () => void; again: () => void; dismiss: () => void }) {

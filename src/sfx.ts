@@ -103,6 +103,13 @@ export function pop() {
   o.connect(g).connect(sec!); o.start(t); o.stop(t + .14);
 }
 
+/** A choice was picked (chip, radio, toggle): a soft two-note blip on the same C/G as the form fill's pulse, no fill needed. */
+export function select() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  tone(523.25, t, .035, .28, .005); tone(783.99, t + .055, .03, .34, .005);
+}
+
 /** A refine was applied: a quick rising sparkle over a soft low body. Different from the fill's resolve chord on purpose. */
 export function applied() {
   if (!ctx) return;

@@ -2,6 +2,7 @@
 // stiffness/damping as its tokens.css). Watches the DOM, so every control below animates without wiring:
 //   .seg .tabs .pages   rubber pill/underline: two edges on separate springs (Rubber Dock: lead 640 38, trail 150 16)
 //   .nav .gap-pdoms     highlight shifts to the picked row (Sidebar Collapse: 380 28)
+//   .vc-stepper         same shift, sideways, on the nav spring
 //   .switch             knob stretches while it travels, lands with a bounce (Toggle Switch: 320 18, stretch 300 20)
 //   .shell              sidebar collapse: width 260 24, arrow 300 22, labels 300 26 cascading in on open
 // CSS paints the marks from the variables set here (styles.css, "Motion").
@@ -80,6 +81,25 @@ function slider(el: HTMLElement, sp: readonly [number, number] = SHIFT): Comp {
   };
 }
 
+// horizontal shift (Video Courses stepper): the glass slides to the current step, both edges on the nav spring (no stretch)
+function hslider(el: HTMLElement): Comp {
+  const L = S(0, ...NAV), R = S(0, ...NAV);
+  let first = true;
+  return {
+    springs: [L, R],
+    target() {
+      const a = el.querySelector<HTMLElement>("[aria-current]");
+      set(el, "--po", a ? "1" : "0");
+      if (!a || !a.offsetWidth) return;
+      const l = a.offsetLeft, r = l + a.offsetWidth;
+      set(el, "--pt", `${a.offsetTop}px`); set(el, "--ph", `${a.offsetHeight}px`);
+      if (first) { first = false; L.x = l; R.x = r; }
+      L.t = l; R.t = r;
+    },
+    render() { set(el, "--l", `${L.x.toFixed(2)}px`); set(el, "--w", `${(R.x - L.x).toFixed(2)}px`); },
+  };
+}
+
 function toggle(el: HTMLElement): Comp {
   const track = el.querySelector<HTMLElement>(".switch-track");
   const on = () => el.getAttribute("aria-checked") === "true";
@@ -129,7 +149,7 @@ function shell(el: HTMLElement): Comp {
   };
 }
 
-const KINDS: [string, (el: HTMLElement) => Comp][] = [[".seg, .tabs, .pages", rubber], [".nav", el => slider(el, NAV)], [".gap-pdoms", el => slider(el)], [".switch", toggle], [".shell", shell]];
+const KINDS: [string, (el: HTMLElement) => Comp][] = [[".seg, .tabs, .pages", rubber], [".nav", el => slider(el, NAV)], [".gap-pdoms", el => slider(el)], [".vc-stepper", hslider], [".switch", toggle], [".shell", shell]];
 function scan() {
   for (const [sel, make] of KINDS) document.querySelectorAll<HTMLElement>(sel).forEach(el => {
     let c = comps.get(el);
@@ -149,6 +169,7 @@ function letters(t: Text) {
   if (!el) return;
   if (!text.trim()) return; // already split (or blank): leave its letters alone
   if (el.closest(SKIP)) return;
+  if (/[\u0900-\u097F]/.test(text)) return; // Devanagari: letters join into one shape, splitting them breaks the script
   owned.get(t)?.forEach(n => (n as ChildNode).remove());
   const sr = document.createElement("span"); sr.className = "sr"; sr.dataset.ch = "1"; sr.textContent = text;
   const box = document.createElement("span"); box.className = "txt"; box.dataset.ch = "1"; box.setAttribute("aria-hidden", "true");
