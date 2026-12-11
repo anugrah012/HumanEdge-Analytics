@@ -1,17 +1,17 @@
 // Video Courses (Content Manager): make a training video with AI, approving it step by step, then add it to a course lesson.
-// List of video jobs, a "New video" brief drawer, and the job workspace: Brief, Questions, Script, Voice, Preview, Final video.
+// List of video jobs, a "New video" brief drawer, and the job workspace: Brief, Questions, Script (one raw draft), Review script (by scene), Voice, Preview, Final video.
 // Each step: AI works in the background (you can leave the page), then waits for your review. Later steps stay locked until
 // you approve. Feedback is typed or spoken in the bar at the bottom, which also takes voice commands. Same AI language as
 // Benchmarking Test (bt.tsx): orb, wave, live words, refine box, checklist, sounds. Data and generation are mocked (vc-data.ts).
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Card, DataTable, Overlay, Seg, toast, Txt, Arrow, type Col } from "./ui";
-import { Ico, Orb, Wave, Words, useVoice, Pop } from "./bt";
+import { Ico, Orb, Wave, Words, useVoice, Pop, Fl } from "./bt";
 import { burst } from "./burst";
 import * as sfx from "./sfx";
 import chime from "./assets/generate.mp3";
 import previewMp4 from "./assets/vc/preview.mp4";
 import thumb from "./assets/vc/thumb.jpg";
-import { STEPS, STATUS, JOBS, KYC, QUESTIONS, FACTS, SOURCES, SCRIPT, SPINE, RULES, REVISED, VOICES, PASSAGE, FULL_WORDS, CUES, COURSES,
+import { STEPS, STATUS, JOBS, KYC, QUESTIONS, FACTS, SOURCES, SCRIPT, REVISED, VOICES, PASSAGE, FULL_WORDS, CUES, COURSES,
   type Job, type Brief, type Status, type Scene, type Voice, type Cue, type Fact } from "./vc-data";
 import type { Put } from "./main";
 
@@ -51,27 +51,29 @@ const Shape = ({ r }: { r: number }) => { const w = r >= 1 ? 18 : 18 * r, h = r 
 const focusDock = () => { const el = document.querySelector<HTMLInputElement>(".vc-in"); el?.focus(); el?.scrollIntoView({ block: "nearest" }); };
 
 // ======================= background work =======================
-type Kind = "research" | "script" | "revise" | "voice" | "preview" | "final";
+type Kind = "research" | "draft" | "redraft" | "script" | "revise" | "voice" | "preview" | "final";
 const WORK: Record<Kind, { step: number; title: string; list: string[]; done: string }> = {
   research: { step: 1, title: "Researching your topic", list: ["Reading your brief and documents", "Finding the official sources", "Pulling out 25 facts", "Writing 12 questions, each with a suggested answer"], done: "Questions are ready" },
-  script: { step: 2, title: "Writing your script", list: ["Using your 12 answers", "Planning the scenes", "Writing the narration in Nepali", "Linking every line to a fact"], done: "Script is ready" },
-  revise: { step: 2, title: "Making your changes", list: ["Reading your note", "Rewriting the lines", "Checking every fact still holds"], done: "Script updated" },
-  voice: { step: 3, title: "Recording voice samples", list: ["Picking the opening lines", "Recording three voices", "Matching their loudness"], done: "Voice samples are ready" },
-  preview: { step: 4, title: "Making the preview", list: ["Recording the narration", "Drawing the scenes", "Adding captions", "Rendering the first 43 seconds"], done: "Preview is ready" },
-  final: { step: 5, title: "Making the full video", list: ["Recording the full narration", "Rendering every scene", "Writing the captions file", "Making the thumbnail", "Listing every source"], done: "Your video is ready" },
+  draft: { step: 2, title: "Writing your script", list: ["Using your 12 answers", "Writing the narration in Nepali", "Checking it against the facts"], done: "Script is ready" },
+  redraft: { step: 2, title: "Rewriting your script", list: ["Reading your note", "Rewriting the whole script", "Checking every fact still holds"], done: "Script updated" },
+  script: { step: 3, title: "Breaking your script into scenes", list: ["Splitting it into scenes", "Planning what's on screen", "Linking every line to a fact"], done: "Scenes are ready" },
+  revise: { step: 3, title: "Making your changes", list: ["Reading your note", "Rewriting the lines", "Checking every fact still holds"], done: "Script updated" },
+  voice: { step: 4, title: "Recording voice samples", list: ["Picking the opening lines", "Recording three voices", "Matching their loudness"], done: "Voice samples are ready" },
+  preview: { step: 5, title: "Making the preview", list: ["Recording the narration", "Drawing the scenes", "Adding captions", "Rendering the first 43 seconds"], done: "Preview is ready" },
+  final: { step: 6, title: "Making the full video", list: ["Recording the full narration", "Rendering every scene", "Writing the captions file", "Making the thumbnail", "Listing every source"], done: "Your video is ready" },
 };
 type Work = { kind: Kind; at: number; title?: string; list?: string[] };
 
 // Per-job review state (only demo jobs have it)
-type Rnd = { scenes: Scene[]; changed: string[]; note?: string };
+type Rnd = { scenes: Scene[]; changed: string[]; note?: string; scene?: number }; // scene: refined from that scene's own box
 type Demo = {
-  ans: (number | string)[]; drop: string[]; added: Fact[];
+  ans: (number | string)[]; drop: string[]; added: Fact[]; raw: string; rawNote?: string;
   rounds: Rnd[]; edited: string[];
   vr: { voices: Voice[]; note?: string }[]; pick: string;
   pr: { note: string }[]; checks: number[]; ok: boolean; cues: Cue[]; set: Vid; vids: Vid[];
   at: Record<number, string>;
 };
-const fresh = (): Demo => ({ ans: QUESTIONS.map(() => 0), drop: [], added: [], rounds: [{ scenes: SCRIPT, changed: [] }], edited: [],
+const fresh = (): Demo => ({ ans: QUESTIONS.map(() => 0), drop: [], added: [], raw: RAW, rounds: [{ scenes: SCRIPT, changed: [] }], edited: [],
   vr: [{ voices: VOICES }], pick: "", pr: [{ note: "" }], checks: [0, 0, 0], ok: false, cues: CUES, set: V0, vids: [V0], at: { 0: clock() } });
 
 type J = Job & { work?: Work; d?: Demo; hold?: boolean };
@@ -124,7 +126,7 @@ export function VideoPage({ qs, put }: { qs: URLSearchParams; put: Put }) {
   };
   const publish = (jid: string, where: string) => {
     sfx.applied();
-    upd(jid, j => ({ ...j, status: "published", lesson: where, step: 5, updated: new Date().toISOString() }));
+    upd(jid, j => ({ ...j, status: "published", lesson: where, step: 6, updated: new Date().toISOString() }));
     setAttach(null); toast(`Published to ${where.split(" › ").pop()}`);
   };
 
@@ -171,9 +173,9 @@ const ACT: Record<Status, string> = { draft: "Continue", work: "View", review: "
 
 function StatusChip({ s }: { s: Status }) { const [l, c] = STATUS[s]; return <span className={`chip ${c} vc-chip`}>{(s === "work" || s === "changes") && <i className="vc-pulse" />}{l}</span>; }
 function Progress({ j }: { j: J }) {
-  const done = j.status === "published" || j.status === "ready" ? 6 : j.step;
+  const N = STEPS.length, done = j.status === "published" || j.status === "ready" ? N : j.step;
   return <div className="vc-prog"><span className="vc-dots" aria-hidden>{STEPS.map((_, i) => <i key={i} data-s={i < done ? "done" : i === done ? (j.status === "failed" ? "fail" : "now") : undefined} />)}</span>
-    <span className="nosplit">{done === 6 ? "Done" : `${STEPS[j.step]} · ${j.step + 1} of 6`}</span></div>;
+    <span className="nosplit">{done === N ? "Done" : `${STEPS[j.step]} · ${j.step + 1} of ${N}`}</span></div>;
 }
 
 // ======================= shared: text box with a mic (type or speak) =======================
@@ -247,7 +249,7 @@ function NewVideo({ init, editing, onClose, onSubmit }: { init: Brief; editing: 
 type Ctx = { job: J; d: Demo; live: boolean; setD: (f: (d: Demo) => Demo) => void; start: (k: Kind, e?: Partial<Work>, s?: Status) => void; rewind: (s: number) => void };
 type Cmd = { re: RegExp; label: string | ((m: RegExpMatchArray) => string); run: (m: RegExpMatchArray) => void; confirm?: boolean };
 const Nav = createContext<{ go: (s: number) => void; cur: number }>({ go: () => {}, cur: 0 });
-const LATER = ["", "script, voice, preview and final video", "voice, preview and final video", "preview and final video", "final video"];
+const LATER = ["", "script, scenes, voice, preview and final video", "scenes, voice, preview and final video", "voice, preview and final video", "preview and final video", "final video"];
 
 function Workspace({ job, view, put, upd, start, attach }: { job: J; view: string | null; put: Put; upd: (f: (j: J) => J) => void; start: Ctx["start"]; attach: () => void }) {
   const cur = job.work ? WORK[job.work.kind].step : job.step;
@@ -264,20 +266,21 @@ function Workspace({ job, view, put, upd, start, attach }: { job: J; view: strin
   const approve = () => {
     if (!c) return;
     setD(x => ({ ...x, at: { ...x.at, [v]: clock() } }));
-    if (v === 1) start("script"); else if (v === 2) start("voice"); else if (v === 3) start("preview"); else if (v === 4) start("final"); else if (v === 5) attach();
+    if (v === 1) start("draft"); else if (v === 2) start("script"); else if (v === 3) start("voice"); else if (v === 4) start("preview"); else if (v === 5) start("final"); else if (v === 6) attach();
   };
   // reopen an approved step: everything after it is made again
   const reopen = (s: number) => {
-    upd(j => ({ ...j, step: s, status: "review", d: j.d && { ...j.d, ok: false, set: V0, vids: [V0], pick: s <= 3 ? "" : j.d.pick, at: Object.fromEntries(Object.entries(j.d.at).filter(([k]) => +k < s)) } }));
+    upd(j => ({ ...j, step: s, status: "review", d: j.d && { ...j.d, ok: false, set: V0, vids: [V0], pick: s <= 4 ? "" : j.d.pick, at: Object.fromEntries(Object.entries(j.d.at).filter(([k]) => +k < s)) } }));
     setAsk(null); put({ s: "" }); toast(`${STEPS[s]} reopened. Approve it again to remake the rest`);
   };
   const pickName = d?.pick ? d.vr[+d.pick.split("-")[0]]?.voices.find(x => x.id === d.pick.split("-")[1])?.name : "";
   const A: Record<number, { next: string; label: string; ok?: boolean }> = {
     1: { next: "AI writes the script · about a minute", label: d && d.ans.every(a => a === 0) ? "Accept All Answers" : "Approve Answers" },
-    2: { next: "AI records three voice samples", label: "Approve Script" },
-    3: { next: pickName ? `AI makes a 43-second preview with ${pickName}` : "Pick a voice to continue", label: pickName ? `Use ${pickName}` : "Use This Voice", ok: !!pickName },
-    4: { next: "AI renders the full video · a few minutes", label: "Approve Preview" },
-    5: { next: pub ? `In ${job.lesson}` : d?.ok ? "Pick the course, module and lesson" : "Confirm the compliance check first", label: "Approve & Add to Course", ok: !!d?.ok },
+    2: { next: "AI breaks it into scenes for review", label: "Approve Script" },
+    3: { next: "AI records three voice samples", label: "Approve Scenes" },
+    4: { next: pickName ? `AI makes a 43-second preview with ${pickName}` : "Pick a voice to continue", label: pickName ? `Use ${pickName}` : "Use This Voice", ok: !!pickName },
+    5: { next: "AI renders the full video · a few minutes", label: "Approve Preview" },
+    6: { next: pub ? `In ${job.lesson}` : d?.ok ? "Pick the course, module and lesson" : "Confirm the compliance check first", label: "Approve & Add to Course", ok: !!d?.ok },
   };
 
   return <Nav.Provider value={{ go, cur }}>
@@ -294,14 +297,15 @@ function Workspace({ job, view, put, upd, start, attach }: { job: J; view: strin
         : v === 0 ? <StepBrief b={job.brief} at={d?.at[0]} />
         : !c ? <Working job={job} />
         : v === 1 ? <StepQuestions c={c} />
-        : v === 2 ? <StepScript c={c} />
-        : v === 3 ? <StepVoice c={c} />
-        : v === 4 ? <StepPreview c={c} />
+        : v === 2 ? <StepDraft c={c} />
+        : v === 3 ? <StepScript c={c} />
+        : v === 4 ? <StepVoice c={c} />
+        : v === 5 ? <StepPreview c={c} />
         : <StepFinal c={c} />}
     </section>
 
     {c && v >= 1 && v === cur && !job.work && job.status !== "failed"
-      ? <Dock key={v} step={v} c={c} {...A[v]} done={pub} approve={approve} mode={v === 2 || v === 5 ? "full" : v === 1 ? "mic" : "none"} />
+      ? <Dock key={v} step={v} c={c} {...A[v]} done={pub} approve={approve} mode={v === 2 || v === 6 ? "full" : v === 1 ? "mic" : "none"} />
       : d && v < cur && <div className="vc-past">{I.shield()}<span>{v === 0 ? "Sent" : "Approved"}{d.at[v] ? ` at ${d.at[v]}` : ""}.{pub ? " Published videos are locked." : ""}</span>
         {v >= 1 && !pub && !job.work && <button className="btn-text" onClick={() => setAsk(v)}>{Ico.edit()}Change This Step</button>}
         <button className="btn-text" onClick={() => go(cur)}>Back to {STEPS[cur]}<Arrow /></button></div>}
@@ -322,18 +326,18 @@ function Stepper({ job, cur, view, go }: { job: J; cur: number; view: number; go
         <button disabled={i > cur || !job.d && i !== 0 && i !== cur} aria-current={i === view ? "step" : undefined} onClick={() => go(i)} title={st === "next" ? `Unlocks after you approve the ${STEPS[i - 1].toLowerCase()}` : undefined}>
           <span className="vc-num">{st === "done" ? Ico.check(12) : st === "work" ? <span className="bt-spin" /> : st === "fail" ? "!" : i + 1}</span>
           <span className="vc-sl"><b>{s}</b><small>{st === "next" && I.lock()}{cap}</small></span>
-        </button>{i < 5 && <i className="vc-con" aria-hidden />}</li>;
+        </button>{i < STEPS.length - 1 && <i className="vc-con" aria-hidden />}</li>;
     })}
   </ol>;
 }
 
-// shared step header: back / forward chevrons + "Step 3 of 6", title, one line of help, tools on the right
+// shared step header: back / forward chevrons + "Step 3 of 7", title, one line of help, tools on the right
 function Head({ n, title, sub, tools }: { n: number; title: string; sub: ReactNode; tools?: ReactNode }) {
   const { go, cur } = useContext(Nav);
   return <header className="vc-sh"><div>
     <div className="vc-eb">
       {n > 0 && <button className="vc-nb" onClick={() => go(n - 1)} aria-label={`Back to ${STEPS[n - 1]}`} title={`Back to ${STEPS[n - 1]}`}>{I.chev(-1)}</button>}
-      <span className="vc-eyebrow">Step {n + 1} of 6</span>
+      <span className="vc-eyebrow">Step {n + 1} of {STEPS.length}</span>
       {n < cur && <button className="vc-nb" onClick={() => go(n + 1)} aria-label={`Forward to ${STEPS[n + 1]}`} title={`Forward to ${STEPS[n + 1]}`}>{I.chev(1)}</button>}
     </div>
     <h2><Txt text={title} /></h2><p>{sub}</p></div>{tools && <div className="vc-sh-t">{tools}</div>}</header>;
@@ -437,26 +441,61 @@ function Facts({ c }: { c: Ctx }) {
   </div>;
 }
 
-// ---------- 3. script ----------
+// ---------- 3. script: one raw draft, no scenes; edit it directly or ask AI (bottom bar) to rewrite the whole thing ----------
+const RAW = SCRIPT.map(s => s.lines.map(l => l.say).join(" ")).join("\n\n");
+// ponytail: mock rewrite swaps in the shorter lines AI has; the scenes in Review come from SCRIPT, not from edits made here. The generation API splits the approved text.
+const redraft = (raw: string) => SCRIPT.flatMap((s, si) => s.lines.map((l, li) => [l.say, REVISED[`${si}-${li}`]])).reduce((t, [a, b]) => b ? t.replace(a, b) : t, raw);
+function StepDraft({ c }: { c: Ctx }) {
+  const { d, setD, live } = c, words = d.raw.split(/\s+/).filter(Boolean).length;
+  return <div data-seen="" className="card">
+    <Head n={2} title="Your script" sub={`${words} words · about ${mins(words / WPS)} spoken · edit it here, or tell AI below what to change in the whole script`} />
+    {d.rawNote && <div className="bt-rf done vc-note"><p className="bt-rf-you">{d.rawNote}</p><div className="bt-rf-ai"><Orb size={24} /><p><b>Done.</b> Rewrote the script from your note. Every fact still holds.</p></div></div>}
+    <textarea className="bt-in bt-area vc-raw" lang="ne" aria-label="Script" readOnly={!live} value={d.raw} onChange={e => setD(x => ({ ...x, raw: e.target.value }))} />
+  </div>;
+}
+
+// ---------- 4. review the script, scene by scene; each scene has its own Refine with AI ----------
+const SC_ASK = ["Make it shorter", "More polite", "Simpler words", "Slower pace"];
+const SC_WORK = (n: number) => ["Reading your note", `Rewriting scene ${n}`, "Checking every fact still holds"];
 const factOf = (id: string) => FACTS.find(f => f.id === id);
 function StepScript({ c }: { c: Ctx }) {
   const { d, setD, live } = c;
   const [r, setR] = useState(d.rounds.length - 1), [cmp, setCmp] = useState(false), [ed, setEd] = useState<string | null>(null), [t, setT] = useState("");
+  const [rf, setRf] = useState<{ si: number; at?: number; note?: string } | null>(null), [ask, setAsk] = useState("");
+  // scene refine: three checklist ticks, then the new round lands
+  useEffect(() => {
+    if (rf?.at === undefined) return;
+    const k = setTimeout(() => {
+      if (rf.at! < 2) { sfx.tick(); return setRf({ ...rf, at: rf.at! + 1 }); }
+      setD(x => ({ ...x, rounds: [...x.rounds, revise(x.rounds[x.rounds.length - 1].scenes, rf.note!, rf.si)] }));
+      setR(d.rounds.length); setRf(null); sfx.applied();
+    }, reduce ? 80 : 850);
+    return () => clearTimeout(k);
+  }, [rf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = (si: number) => { const note = ask.trim(); if (!note) return; sfx.play(chime); setAsk(""); setRf({ si, at: 0, note }); };
   const rnd = d.rounds[r], prev = d.rounds[r - 1], editable = live && r === d.rounds.length - 1;
   let n = 0;
   const lines = rnd.scenes.reduce((s, x) => s + x.lines.length, 0), words = rnd.scenes.flatMap(x => x.lines).reduce((s, l) => s + l.say.split(/\s+/).length, 0);
   const save = (si: number, li: number) => { setD(x => { const rs = [...x.rounds], last = rs[rs.length - 1]; rs[rs.length - 1] = { ...last, scenes: last.scenes.map((s, a) => a !== si ? s : { ...s, lines: s.lines.map((l, b) => b !== li ? l : { ...l, say: t }) }) }; return { ...x, rounds: rs, edited: [...new Set([...x.edited, `${si}-${li}`])] }; }); setEd(null); };
   return <div data-seen="" className="card">
-    <Head n={2} title="Review the script" sub={`${lines} lines · about ${mins(words / WPS)} spoken · hover a check to see where a line's facts come from`}
+    <Head n={3} title="Review the script" sub={`${lines} lines · about ${mins(words / WPS)} spoken · hover a check to see where a line's facts come from`}
       tools={<>{r > 0 && rnd.changed.length > 0 && <button className={`btn-ghost org-btn vc-cmp${cmp ? " on" : ""}`} aria-pressed={cmp} onClick={() => setCmp(!cmp)}>{Ico.diff()}{cmp ? "Hide Changes" : "Show Changes"}</button>}
         {d.rounds.length > 1 && <Seg label="Round" value={String(r)} onChange={x => { setR(+x); setCmp(false); }} options={d.rounds.map((_, i) => [String(i), `Round ${i + 1}`])} />}</>} />
-    {rnd.note && <div className="bt-rf done vc-note"><p className="bt-rf-you">{rnd.note}</p><div className="bt-rf-ai"><Orb size={24} /><p><b>Done.</b> Rewrote {rnd.changed.length} line{rnd.changed.length === 1 ? "" : "s"}, marked {Ico.spark(11)}. Every fact still holds.</p></div></div>}
-    <dl className="vc-plan">
-      <div><dt>Story</dt><dd>{SPINE.map((s, i) => <span key={s} className="vc-flow-s">{i > 0 && <i className="vc-dash" aria-hidden />}<span className="vc-tag">{s}</span></span>)}</dd></div>
-      <div><dt>Voice rules</dt><dd>{RULES.map(s => <span key={s} className="vc-tag line">{s}</span>)}</dd></div>
-    </dl>
-    {rnd.scenes.map((s, si) => <div key={si} className="vc-scene" style={{ ["--i" as string]: si }}>
-      <h3><span className="vc-sc">Scene {si + 1}</span><span lang="ne">{s.title}</span><small>{s.en}</small></h3>
+    {rnd.note && rnd.scene === undefined && <div className="bt-rf done vc-note"><p className="bt-rf-you">{rnd.note}</p><div className="bt-rf-ai"><Orb size={24} /><p><b>Done.</b> Rewrote {rnd.changed.length} line{rnd.changed.length === 1 ? "" : "s"}, marked {Ico.spark(11)}. Every fact still holds.</p></div></div>}
+    {rnd.scenes.map((s, si) => { const on = rf?.si === si, w = on && rf.at !== undefined; return <div key={si} className="vc-scene" style={{ ["--i" as string]: si }}>
+      <h3><span className="vc-sc">Scene {si + 1}</span><span lang="ne">{s.title}</span><small>{s.en}</small>
+        {editable && <button type="button" className={`bt-rfb${on ? " on" : ""}`} disabled={!!rf?.at || rf?.at === 0} aria-expanded={on && !w} onClick={() => { setAsk(""); setRf(on ? null : { si }); }}>
+          <Orb size={20} state={w ? "think" : undefined} />{w ? "AI is refining…" : "Refine with AI"}{on && !w && <Pop />}</button>}</h3>
+      {on && !w && <div className="bt-rf vc-own-rf" role="group" aria-label={`Refine scene ${si + 1} with AI`} onKeyDown={e => e.key === "Escape" && setRf(null)}>
+        <div className="bt-rf-h"><Orb size={26} /><div><b className="bt-rf-t">What should change in Scene {si + 1}?</b><span className="bt-rf-d">Type or speak. AI rewrites this scene only.</span></div>
+          <button type="button" className="icon-btn bt-rf-close" onClick={() => setRf(null)} aria-label="Close">{Ico.x()}</button></div>
+        <div className="bt-chips">{SC_ASK.map(a => <button key={a} type="button" className="bt-chip" onClick={() => setAsk(a)}>{a}</button>)}</div>
+        <Ask value={ask} set={setAsk} sample="Make this scene shorter and a little more polite." ph="e.g. Make the opening shorter" onSend={() => send(si)} send="Send to AI" /></div>}
+      {w && <div className="bt-rf vc-own-rf" role="status" aria-live="polite"><p className="bt-rf-you">{rf.note}<Pop /></p>
+        <div className="bt-rf-ai"><Orb size={28} state="think" /><ol className="bt-steps nosplit">{SC_WORK(si + 1).map((x, i) => <li key={x} data-s={i < rf.at! ? "done" : i === rf.at ? "now" : "next"}>
+          <span className="bt-st">{i === rf.at && <span className="bt-spin" />}{i < rf.at! && <svg viewBox="0 0 10 10" aria-hidden><path d="M2.4 5.2 4.2 7l3.4-3.8" /></svg>}</span><span className={i <= rf.at! ? "bt-sl" : undefined}>{x}</span></li>)}</ol></div></div>}
+      {!on && rnd.scene === si && rnd.note && <div className="bt-rf done vc-own-rf"><p className="bt-rf-you">{rnd.note}</p><div className="bt-rf-ai"><Orb size={24} /><p><b>Done.</b> Rewrote {rnd.changed.length} line{rnd.changed.length === 1 ? "" : "s"} in this scene, marked {Ico.spark(11)}. Every fact still holds.</p></div>
+        {editable && <div className="bt-rf-act"><button type="button" className="btn-ghost org-btn bt-rf-b" aria-label="Refine again" onClick={() => setRf({ si })}>{Ico.spark(14)}<Fl t="Refine again" /></button></div>}</div>}
       {s.lines.map((l, li) => { const k = `${si}-${li}`, no = ++n, ch = rnd.changed.includes(k), was = prev?.scenes[si]?.lines[li]?.say, mine = d.edited.includes(k) && r === d.rounds.length - 1;
         return <div key={li} id={`vc-l-${no}`} className={`vc-line${ch ? " ch" : ""}${ed === k ? " ed" : ""}`}>
           <span className="vc-ln">{no}</span>
@@ -472,7 +511,7 @@ function StepScript({ c }: { c: Ctx }) {
             {editable && ed !== k && <button className="icon-btn vc-ed-b" aria-label={`Edit line ${no}`} title="Edit this line" onClick={() => { setEd(k); setT(l.say); }}>{Ico.edit()}</button>}
           </div>
         </div>; })}
-    </div>)}
+    </div>; })}
   </div>;
 }
 // one mark per line: green = every fact behind it is checked, orange = compliance should check one. Hover for the facts.
@@ -482,11 +521,9 @@ function Src({ ids }: { ids: string[] }) {
     <span className="tip vc-fp-tip" role="tooltip">{fs.map(f => <span key={f.id}><b>{f.id} · {f.ok ? "Checked" : "Check with compliance"}</b>{f.t}<small>{SOURCES[f.src]}</small></span>)}</span></span>;
 }
 
-// ---------- 4. voice ----------
+// ---------- 5. voice ----------
 // the opening every sample reads; words light up while a sample plays (karaoke)
 const PASS = SCRIPT.flatMap(s => s.lines).slice(0, 4).map(l => l.say).join(" ").split(/\s+/);
-let snipA: HTMLAudioElement | null = null; // short taste of a voice from the "New voices" panel
-const snip = (src: string) => { dispatchEvent(new CustomEvent("vc-play", { detail: "" })); snipA?.pause(); const a = snipA = new Audio(src); a.play().catch(() => toast("Couldn't play this sample")); setTimeout(() => a.pause(), 4500); };
 
 function Reading() {
   const [s, setS] = useState<{ name: string; p: number } | null>(null);
@@ -511,7 +548,7 @@ function Player({ v, k }: { v: Voice; k: string }) {
     r = requestAnimationFrame(f);
     return () => { cancelAnimationFrame(r); dispatchEvent(new CustomEvent("vc-prog", { detail: null })); };
   }, [on, v]);
-  const toggle = () => { const el = a.current!; el.playbackRate = v.rate; snipA?.pause(); if (el.paused) { dispatchEvent(new CustomEvent("vc-play", { detail: k })); el.play().catch(() => toast("Couldn't play this sample")); } else el.pause(); };
+  const toggle = () => { const el = a.current!; el.playbackRate = v.rate; if (el.paused) { dispatchEvent(new CustomEvent("vc-play", { detail: k })); el.play().catch(() => toast("Couldn't play this sample")); } else el.pause(); };
   const p = Math.min(1, t / v.secs);
   return <div className={`vc-player${on ? " on" : ""}`} data-voice={k}>
     <button className="vc-play" data-quiet onClick={toggle} aria-label={on ? `Pause ${v.name}` : `Play ${v.name}`}>{on ? I.pause(14) : I.play(14)}</button>
@@ -524,36 +561,66 @@ function Player({ v, k }: { v: Voice; k: string }) {
   </div>;
 }
 
-const TONES = ["Warm and friendly", "Formal", "Energetic"];
-const PERSONA: ["a" | "f" | "m", string, string?][] = [["a", "Any"], ["f", "Female", VOICES[0].src], ["m", "Male", VOICES[2].src]];
+// upload your own voice: AI clones it from a clip, then it sits beside the AI samples as one more card
+const CLONE = ["Listening to your clip", "Cleaning out background noise", "Learning your tone, pace and accent", "Teaching AI to speak like you", "Reading your opening lines in your voice"];
 function StepVoice({ c }: { c: Ctx }) {
   const { d, setD, live, start } = c;
   const [r, setR] = useState(d.vr.length - 1), [panel, setPanel] = useState(false);
-  const [who, setWho] = useState<"f" | "m" | "a">("a"), [pace, setPace] = useState(1), [tone, setTone] = useState(TONES[0]), [p, setP] = useState("");
+  const [clip, setClip] = useState<{ name: string; url: string; secs: number } | null>(null), [name, setName] = useState(""), [mine, setMine] = useState(false), [err, setErr] = useState("");
+  const [at, setAt] = useState<number | null>(null), [over, setOver] = useState(false), inp = useRef<HTMLInputElement>(null);
   const round = d.vr[r];
   const regen = (voices: Voice[], note: string) => { setD(x => ({ ...x, vr: [...x.vr, { voices, note }], pick: "" })); start("voice", { title: "Recording new voice samples" }, "changes"); };
-  const make = () => { const rate = /fast|quick/i.test(p) ? 1.1 : /slow/i.test(p) ? .9 : pace;
-    const pool = who === "f" ? VOICES.filter(x => x.id !== "charon") : who === "m" ? VOICES.filter(x => x.id === "charon") : VOICES;
-    regen(pool.map(x => ({ ...x, rate, tag: `${x.tag}${rate !== 1 ? ` · ${rate > 1 ? "+" : "−"}${Math.round(Math.abs(rate - 1) * 100)}% pace` : ""}${tone !== TONES[0] ? ` · ${tone.toLowerCase()}` : ""}` })), p.trim() || `${who === "f" ? "Female" : who === "m" ? "Male" : "Any"} voices, ${pace}× pace, ${tone.toLowerCase()}`); };
+  const take = (f?: File) => {
+    if (!f) return; setErr("");
+    if (!/^audio\//.test(f.type) && !/\.(mp3|wav|m4a)$/i.test(f.name)) return setErr("That isn't an audio file. Use MP3, WAV or M4A.");
+    const url = URL.createObjectURL(f), a = new Audio(url);
+    a.onloadedmetadata = () => a.duration < 10 ? (setErr("That clip is under 10 seconds. AI needs at least 10 seconds of one person speaking."), URL.revokeObjectURL(url))
+      : (setClip({ name: f.name, url, secs: a.duration }), setName(n => n || f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ")));
+    a.onerror = () => { setErr("We couldn't read that file. Try another recording."); URL.revokeObjectURL(url); };
+  };
+  // ponytail: mock clone, one checklist line every ~1.1 s; the card plays the uploaded clip. Swap for the voice-clone API reading the passage.
+  useEffect(() => {
+    if (at === null) return;
+    const k = setTimeout(() => {
+      if (at < CLONE.length - 1) { sfx.tick(); return setAt(at + 1); }
+      const last = d.vr.length - 1, v: Voice = { id: `you${Date.now()}`, name: name.trim(), tag: "Your voice · made with AI", src: clip!.url, secs: clip!.secs, rate: 1, seed: 5 };
+      setD(x => ({ ...x, vr: x.vr.map((y, i) => i === last ? { ...y, voices: [...y.voices, v] } : y) }));
+      setR(last); setAt(null); setPanel(false); setClip(null); setName(""); setMine(false);
+      sfx.applied(); toast(`${v.name} is ready. Play it, then choose it`);
+    }, reduce ? 80 : 1100);
+    return () => clearTimeout(k);
+  }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = !!clip && !!name.trim() && mine;
   return <div data-seen="" className="card">
-    <Head n={3} title="Choose a voice" sub="Play each sample and follow the words. Pick one, or ask AI for new voices."
+    <Head n={4} title="Choose a voice" sub="Play each sample and follow the words. Pick one, or upload your own voice."
       tools={<>{d.vr.length > 1 && <Seg label="Round" value={String(r)} onChange={x => setR(+x)} options={d.vr.map((_, i) => [String(i), `Round ${i + 1}`])} />}
-        {live && <button className={`bt-rfb vc-tool${panel ? " on" : ""}`} aria-expanded={panel} onClick={() => setPanel(!panel)}><Orb size={18} />New Voices{panel && <Pop />}</button>}</>} />
-    {panel && live && <div className="bt-rf vc-regen">
-      <div className="bt-rf-h"><Orb size={26} /><div><b className="bt-rf-t">What should the new voices sound like?</b><span className="bt-rf-d">AI records new samples. Your earlier rounds stay.</span></div>
+        {live && <button className={`bt-rfb vc-tool${panel ? " on" : ""}`} aria-expanded={panel} disabled={at !== null} onClick={() => setPanel(!panel)}><Orb size={18} state={at !== null ? "think" : undefined} />Upload Your Voice{panel && <Pop />}</button>}</>} />
+    {panel && live && (at !== null ? <div className="bt-rf vc-regen vc-clone" role="status" aria-live="polite">
+      <div className="bt-rf-h"><Orb size={26} state="think" /><div><b className="bt-rf-t">Turning {name.trim()} into an AI voice</b><span className="bt-rf-d vc-clone-l" key={at}>{CLONE[at]}…</span></div></div>
+      <div className="bt-rf-wave"><Wave /></div>
+      <ol className="bt-steps nosplit">{CLONE.map((x, i) => <li key={x} data-s={i < at ? "done" : i === at ? "now" : "next"} style={{ ["--i" as string]: i }}>
+        <span className="bt-st">{i === at && <span className="bt-spin" />}{i < at && <svg viewBox="0 0 10 10" aria-hidden><path d="M2.4 5.2 4.2 7l3.4-3.8" /></svg>}</span><span className={i <= at ? "bt-sl" : undefined}>{x}</span></li>)}</ol>
+    </div> : <div className="bt-rf vc-regen" role="group" aria-label="Upload your own voice" onKeyDown={e => e.key === "Escape" && setPanel(false)}>
+      <div className="bt-rf-h"><Orb size={26} /><div><b className="bt-rf-t">Upload your own voice</b><span className="bt-rf-d">AI learns it from a short recording, then reads your script with it. The AI voices stay.</span></div>
         <button type="button" className="icon-btn bt-rf-close" onClick={() => setPanel(false)} aria-label="Close">{Ico.x()}</button></div>
-      <div className="vc-regen-g">
-        <div className="bt-field"><span className="bt-sub">Voice · tap ▶ to hear one</span>
-          <div className="bt-chips" role="radiogroup" aria-label="Voice">{PERSONA.map(([id, l, src]) => <span key={id} className="vc-per">
-            <button role="radio" aria-checked={who === id} className="bt-chip" onClick={() => setWho(id)}>{l}</button>
-            {src && <button type="button" className="vc-snip" data-quiet onClick={() => snip(src)} aria-label={`Hear a ${l.toLowerCase()} voice`} title={`Hear a ${l.toLowerCase()} voice`}>{I.play(9)}</button>}</span>)}</div></div>
-        <div className="bt-field"><span className="bt-sub">Pace · {pace === 1 ? "natural" : `${pace > 1 ? "+" : "−"}${Math.round(Math.abs(pace - 1) * 100)}%`} · video about {mins(FULL_WORDS / (WPS * pace))}</span>
-          <input type="range" className="vc-range" min={.85} max={1.15} step={.05} value={pace} onChange={e => setPace(+e.target.value)} aria-label="Pace" style={{ ["--v" as string]: `${(pace - .85) / .3 * 100}%` }} />
-          <span className="vc-range-l"><span>Slower</span><span>Natural</span><span>Quicker</span></span></div>
-        <div className="bt-field"><span className="bt-sub">Tone</span><div className="bt-chips" role="radiogroup" aria-label="Tone">{TONES.map(x => <button key={x} role="radio" aria-checked={tone === x} className="bt-chip" onClick={() => setTone(x)}>{x}</button>)}</div></div>
+      <div className="vc-up">
+        <div className={`bt-drop vc-drop${over ? " over" : ""}`} onClick={e => (e.target as HTMLElement).closest("button") || inp.current?.click()}
+          onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]); }}>
+          {clip ? <div className="vc-docs"><span className="chip neutral">{Ico.file()}{clip.name} · {fmt(clip.secs)}<button type="button" aria-label={`Remove ${clip.name}`} onClick={() => { URL.revokeObjectURL(clip.url); setClip(null); }}>{Ico.x()}</button></span></div>
+            : <>{Ico.cloud()}<button type="button" className="bt-drop-t" onClick={() => inp.current?.click()}>Upload a recording</button></>}
+          <span className="bt-drop-s">MP3, WAV or M4A · 30 seconds to 3 minutes · one person, no music</span>
+          <input ref={inp} type="file" accept="audio/*,.mp3,.wav,.m4a" hidden onChange={e => { take(e.target.files?.[0]); e.target.value = ""; }} />
+        </div>
+        <div className="vc-up-f">
+          <div className="bt-field"><label className="bt-lab" htmlFor="vc-vn">Voice name</label>
+            <input id="vc-vn" className="bt-in" placeholder="e.g. Sita, Branch trainer" value={name} onChange={e => setName(e.target.value)} /></div>
+          <button className="vc-comp" role="switch" aria-checked={mine} onClick={() => setMine(!mine)}>
+            <span className="switch-track" aria-hidden /><span><b>This is my voice, or I have permission</b><small>The speaker agreed to have AI copy their voice.</small></span></button>
+          {err && <p className="vc-up-err" role="alert">{err}</p>}
+          <button className="vc-btn blue" disabled={!ok} title={ok ? undefined : "Add a recording, a name and confirm permission"} onClick={() => { sfx.play(chime); setAt(0); }}>{Ico.spark(13)}Make My AI Voice</button>
+        </div>
       </div>
-      <Ask value={p} set={setP} sample="Three Kathmandu voices, about 10% faster, so the video stays under 3 minutes." ph="Anything else? e.g. a Kathmandu accent, a little slower. Press send to make them" onSend={make} send="Make New Voices" />
-    </div>}
+    </div>)}
     <Reading />
     {round.note && <p className="vc-rnote">{Ico.spark(11)}Round {r + 1}: {round.note}</p>}
     <div className="vc-voices" role="radiogroup" aria-label="Voices">
@@ -571,7 +638,7 @@ function StepVoice({ c }: { c: Ctx }) {
   </div>;
 }
 
-// ---------- 5. preview ----------
+// ---------- 6. preview ----------
 const CHECKS: [string, string[]][] = [["Voice pace", ["Good as it is", "10% quicker", "A bit slower"]], ["Look and colours", ["Keep this look", "Use our brand colour"]], ["Captions", ["Separate file for the LMS player", "On the video"]]];
 // The clip has its captions burned in, so no caption track here.
 const Video = ({ r = 16 / 9 }: { r?: number }) => <div className="vc-video" style={{ ["--r" as string]: r }}><video id="vc-video" src={previewMp4} poster={thumb} controls preload="metadata" playsInline /></div>;
@@ -590,7 +657,7 @@ function StepPreview({ c }: { c: Ctx }) {
   const r = d.pr.length;
   return <div className="grid">
     <div data-seen="" className="card c8">
-      <Head n={4} title="Watch the preview" sub={`First 43 seconds, read by ${voice.name}. The full video runs about ${mins(FULL_WORDS / (WPS * voice.rate))}.`} tools={r > 1 && <span className="chip neutral">Round {r}</span>} />
+      <Head n={5} title="Watch the preview" sub={`First 43 seconds, read by ${voice.name}. The full video runs about ${mins(FULL_WORDS / (WPS * voice.rate))}.`} tools={r > 1 && <span className="chip neutral">Round {r}</span>} />
       {d.pr[r - 1].note && <p className="vc-rnote">{Ico.spark(11)}Changed: {d.pr[r - 1].note}</p>}
       <Video />
       <p className="vc-look">{I.film()}16:9 · drawn scenes · one teal accent · every fact on screen shows its source</p>
@@ -606,17 +673,22 @@ function StepPreview({ c }: { c: Ctx }) {
   </div>;
 }
 
-// mock AI revision: rewrites the lines it has a shorter version of (or the one named, "line 3")
-function revise(scenes: Scene[], note: string): Rnd {
+// mock AI revision: rewrites the lines it has a shorter version of (or the one named, "line 3"); scene = only that scene.
+// ponytail: with no shorter line left in the scene, it drops a long line's last sentence. The generation API rewrites from the note.
+function revise(scenes: Scene[], note: string, scene?: number): Rnd {
   let n = 0; const want = +(note.match(/line\s*(\d+)/i)?.[1] ?? 0), changed: string[] = [];
   const next = scenes.map((s, si) => ({ ...s, lines: s.lines.map((l, li) => { n++; const k = `${si}-${li}`, alt = REVISED[k];
-    if (alt && (!want || want === n) && alt !== l.say) { changed.push(k); return { ...l, say: alt }; }
+    if (alt && (scene === undefined || scene === si) && (!want || want === n) && alt !== l.say) { changed.push(k); return { ...l, say: alt }; }
     return l; }) }));
-  if (!changed.length) { changed.push("0-2"); next[0].lines[2] = { ...next[0].lines[2], say: REVISED["0-2"] }; }
-  return { scenes: next, changed, note };
+  if (!changed.length && scene === undefined) { changed.push("0-2"); next[0].lines[2] = { ...next[0].lines[2], say: REVISED["0-2"] }; }
+  if (!changed.length && scene !== undefined) {
+    const ls = next[scene].lines, li = ls.findIndex(l => l.say.split(/(?<=[।?])\s+/).length > 1);
+    if (li >= 0) { changed.push(`${scene}-${li}`); next[scene] = { ...next[scene], lines: ls.map((l, j) => j !== li ? l : { ...l, say: l.say.split(/(?<=[।?])\s+/).slice(0, -1).join(" ") }) }; }
+  }
+  return { scenes: next, changed, note, scene };
 }
 
-// ---------- 6. final ----------
+// ---------- 7. final ----------
 function StepFinal({ c }: { c: Ctx }) {
   const { d, setD, job } = c;
   const [dr, setDr] = useState<"cc" | "src" | null>(null);
@@ -631,7 +703,7 @@ function StepFinal({ c }: { c: Ctx }) {
   const twin = vids.find(v => same(v, set)), ready = vids.filter(v => v.p === undefined).length;
   return <div className="grid">
     <div data-seen="" className="card c12 vc-ready">
-      <Head n={5} title={pub ? "Published to the course" : "Your video is ready"} sub={pub ? <span className="vc-where">{I.lesson()}{job.lesson}</span> : "Watch it, check the files and compliance, then approve it and add it to a course."}
+      <Head n={6} title={pub ? "Published to the course" : "Your video is ready"} sub={pub ? <span className="vc-where">{I.lesson()}{job.lesson}</span> : "Watch it, check the files and compliance, then approve it and add it to a course."}
         tools={<div className="vc-facts-r"><span>{mins(FULL_WORDS / (WPS * voice.rate))}</span><span>{px(set.ar, set.res)}</span><span>Nepali · {voice.name}</span></div>} />
     </div>
     <div data-seen="" className="card c8 vc-out"><Video r={ratio(set.ar)} />
@@ -732,36 +804,29 @@ function Attach({ job, onClose, onDone }: { job: J; onClose: () => void; onDone:
 }
 
 // ======================= bottom bar: ask (typed or spoken change / command) + approve, as two separate pills =======================
-const SAMPLE: Record<number, string> = { 1: "Accept all suggestions", 2: "Make line 3 shorter and more polite", 3: "Play option B", 4: "Play the preview", 5: "Make the opening scene a little shorter" };
-const HINTS: Record<number, string[]> = { 1: ["Accept all suggestions", "Open the facts", "Research again"], 2: ["Make line 3 shorter", "Go to line 10", "Approve script"],
-  3: ["Play option B", "Choose Charon", "Make it 10% faster"], 4: ["Play the preview", "Make the voice quicker", "Approve preview"], 5: ["Open the captions", "Show sources", "Make the opening shorter"] };
-const PH: Record<number, string> = { 1: "Ask for a change, or say a command", 2: "Ask AI to revise the script, or say a command", 3: "Describe the voice you want, or say “play B”", 4: "What should change in the preview?", 5: "What should change in the video?" };
+const SAMPLE: Record<number, string> = { 1: "Accept all suggestions", 2: "Make the whole script shorter and more polite", 6: "Make the opening scene a little shorter" };
+const HINTS: Record<number, string[]> = { 1: ["Accept all suggestions", "Open the facts", "Research again"], 2: ["Make it shorter", "Make it more polite", "Approve script"],
+  6: ["Open the captions", "Show sources", "Make the opening shorter"] };
+const PH: Record<number, string> = { 1: "Ask for a change, or say a command", 2: "Ask AI to rewrite the whole script, or say a command", 6: "What should change in the video?" };
 
-// full: type or speak changes and commands (script, final). mic: spoken commands only (questions, where each answer has its own box). none: approve only (voice, preview have their own controls).
+// full: type or speak changes and commands (raw script, final). mic: spoken commands only (questions, where each answer has its own box). none: approve only (review, voice, preview have their own controls).
 function Dock({ step, c, next, label, ok = true, done, approve, mode }: { step: number; c: Ctx; next: string; label: string; ok?: boolean; done?: boolean; approve: () => void; mode: "full" | "mic" | "none" }) {
   const [t, setT] = useState(""), [pend, setPend] = useState<{ l: string; run: () => void } | null>(null), [flash, setFlash] = useState(""), [focus, setFocus] = useState(false);
   const v = useVoice(t, setT, SAMPLE[step]), was = useRef(false), timer = useRef(0);
   const { d, setD, start, rewind } = c;
   const say = (l: string) => { setFlash(l); clearTimeout(timer.current); timer.current = window.setTimeout(() => setFlash(""), 2600); };
   const click = (sel: string) => (document.querySelector(sel) as HTMLElement | null)?.click();
-  const voiceKey = (w: string) => { const r = d.vr.length - 1, vs = d.vr[r].voices, i = "abc".indexOf(w[0]); return vs.find(x => x.name.toLowerCase() === w) ? `${r}-${vs.find(x => x.name.toLowerCase() === w)!.id}` : vs[i] ? `${r}-${vs[i].id}` : ""; };
   const CMDS: Cmd[] = [
     { re: /\b(approve|accept( all)?|looks good|go ahead|use (this|it)|add to (the )?(lesson|course)|publish)\b/i, label: label, run: approve, confirm: true },
     ...(step === 1 ? [{ re: /\b(open|show)\b.*\bfacts?\b/i, label: "Opened the facts", run: () => document.getElementById("vc-facts")?.scrollIntoView({ behavior: "smooth", block: "center" }) }] : []),
-    ...(step === 2 ? [{ re: /\b(go|scroll|jump)\b.*\bline (\d+)/i, label: (m: RegExpMatchArray) => `Line ${m[2]}`, run: (m: RegExpMatchArray) => { const el = document.getElementById(`vc-l-${m[2]}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1600); } }] : []),
-    ...(step === 3 ? [
-      { re: /\b(play|hear|listen to)\b.*?\b(option )?(a|b|c|leda|kore|charon)\b/i, label: (m: RegExpMatchArray) => `Playing ${m[3].length === 1 ? `option ${m[3].toUpperCase()}` : m[3]}`, run: (m: RegExpMatchArray) => { const k = voiceKey(m[3].toLowerCase()); click(`[data-voice="${k}"] .vc-play`); } },
-      { re: /\b(choose|select|pick)\b.*?\b(option )?(a|b|c|leda|kore|charon)\b/i, label: (m: RegExpMatchArray) => `Choosing ${m[3].length === 1 ? `option ${m[3].toUpperCase()}` : m[3]}`, run: (m: RegExpMatchArray) => setD(x => ({ ...x, pick: voiceKey(m[3].toLowerCase()) })), confirm: true }] : []),
-    ...(step === 4 ? [{ re: /\b(play|watch)\b/i, label: "Playing the preview", run: () => (document.getElementById("vc-video") as HTMLVideoElement | null)?.play() }] : []),
-    ...(step === 5 ? [{ re: /\bcaption|subtitle/i, label: "Opened captions", run: () => click("[data-f=cc]") }, { re: /\bsource/i, label: "Opened sources", run: () => click("[data-f=src]") }] : []),
+    ...(step === 6 ? [{ re: /\bcaption|subtitle/i, label: "Opened captions", run: () => click("[data-f=cc]") }, { re: /\bsource/i, label: "Opened sources", run: () => click("[data-f=src]") }] : []),
   ];
   // anything that isn't a command is feedback for this step
   const note = (s: string) => {
     if (step === 1) { start("research", { title: "Researching again", list: ["Reading your note", "Checking the sources again", "Updating the facts and questions"] }, "changes"); return "Sent. AI is researching again"; }
-    if (step === 2) { setD(x => ({ ...x, rounds: [...x.rounds, revise(x.rounds[x.rounds.length - 1].scenes, s)] })); start("revise", undefined, "changes"); return "Sent. AI is rewriting"; }
-    if (step === 3) { const rate = /fast|quick/i.test(s) ? 1.1 : /slow/i.test(s) ? .9 : 1; setD(x => ({ ...x, pick: "", vr: [...x.vr, { voices: VOICES.map(y => ({ ...y, rate, tag: rate === 1 ? y.tag : `${y.tag} · ${rate > 1 ? "10% quicker" : "10% slower"}` })), note: s }] })); start("voice", { title: "Recording new voice samples" }, "changes"); return "Sent. New voices coming"; }
+    if (step === 2) { setD(x => ({ ...x, raw: redraft(x.raw), rawNote: s })); start("redraft", undefined, "changes"); return "Sent. AI is rewriting the whole script"; }
     // the final video goes back to a new preview round with the note (nothing earlier is lost)
-    if (step === 5) rewind(4);
+    if (step === 6) rewind(5);
     setD(x => ({ ...x, pr: [...x.pr, { note: s }], ok: false })); start("preview", { title: `Making preview round ${d.pr.length + 1}`, list: ["Reading your note", "Applying your changes", "Rendering the first 43 seconds"] }, "changes"); return "Sent. AI is making a new preview";
   };
   const submit = (s = t.trim()) => {

@@ -7,7 +7,7 @@ import kore from "./assets/vc/kore.mp3";
 import charon from "./assets/vc/charon.mp3";
 import srt from "./assets/vc/captions.srt?raw";
 
-export const STEPS = ["Brief", "Questions", "Script", "Voice", "Preview", "Final video"] as const;
+export const STEPS = ["Brief", "Questions", "Script", "Review script", "Voice", "Preview", "Final video"] as const;
 
 export type Status = "draft" | "work" | "review" | "changes" | "failed" | "ready" | "published";
 export const STATUS: Record<Status, [string, string]> = {
@@ -28,10 +28,10 @@ const ago = (h: number) => new Date(Date.now() - h * 36e5).toISOString();
 export const JOBS: Job[] = [
   { id: "PILOT-001", brief: KYC, step: 1, status: "review", updated: ago(0.4), demo: true },
   { id: "PILOT-002", brief: { ...KYC, ext: "LMS-FNK45", title: "Spotting structured cash deposits", position: "Teller", desc: "How tellers notice customers who split large cash deposits into smaller amounts to stay under reporting thresholds, and what to do about it.", length: "120" }, step: 1, status: "work", updated: ago(0.1), note: "Researching the topic" },
-  { id: "PILOT-003", brief: { ...KYC, ext: "LMS-STR07", title: "Reporting a suspicious transaction", position: "Teller", length: "150" }, step: 4, status: "failed", updated: ago(3), note: "The preview stopped rendering. Your answers, script and voice are saved." },
+  { id: "PILOT-003", brief: { ...KYC, ext: "LMS-STR07", title: "Reporting a suspicious transaction", position: "Teller", length: "150" }, step: 5, status: "failed", updated: ago(3), note: "The preview stopped rendering. Your answers, script and voice are saved." },
   { id: "PILOT-004", brief: { ...KYC, ext: "LMS-MIN02", title: "Opening accounts for minors", module: "Account Services", skill: "Account opening", desc: "", length: "120", lang: "Nepali" }, step: 0, status: "draft", updated: ago(26) },
-  { id: "PILOT-005", brief: { ...KYC, ext: "LMS-CSH11", title: "Balancing cash at day end", module: "Cash Operations", position: "Teller", skill: "Cash handling", length: "150" }, step: 5, status: "ready", updated: ago(50) },
-  { id: "PILOT-006", brief: { ...KYC, ext: "LMS-SEC03", title: "Phishing emails at the branch", module: "Information Security Basics", position: "All branch staff", skill: "Data security", lang: "English" }, step: 5, status: "published", updated: ago(120), lesson: "Information Security Basics › Lesson 4" },
+  { id: "PILOT-005", brief: { ...KYC, ext: "LMS-CSH11", title: "Balancing cash at day end", module: "Cash Operations", position: "Teller", skill: "Cash handling", length: "150" }, step: 6, status: "ready", updated: ago(50) },
+  { id: "PILOT-006", brief: { ...KYC, ext: "LMS-SEC03", title: "Phishing emails at the branch", module: "Information Security Basics", position: "All branch staff", skill: "Data security", lang: "English" }, step: 6, status: "published", updated: ago(120), lesson: "Information Security Basics › Lesson 4" },
 ];
 
 // ---------- step 2: questions (suggested answer first) ----------

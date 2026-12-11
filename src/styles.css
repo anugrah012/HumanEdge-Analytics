@@ -2258,13 +2258,6 @@ li[data-s="fail"] .vc-sl small { color: #c81e1e; }
 .vc-addf { padding-bottom: 12px; border-bottom: 1px dashed var(--neutral-200); }
 
 /* script */
-.vc-plan { display: flex; flex-direction: column; margin: 0; }
-.vc-plan > div { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: var(--sp-3); padding: 8px 0; }
-.vc-plan > div + div { border-top: 1px dashed var(--neutral-200); }
-.vc-plan dt { font-size: var(--fs-xs); color: var(--text-muted); }
-.vc-plan dd { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.vc-flow-s { display: inline-flex; align-items: center; gap: 6px; }
-.vc-dash { width: 14px; height: 1px; background: repeating-linear-gradient(90deg, var(--neutral-300) 0 3px, transparent 3px 6px); }
 .vc-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--r-full); font-size: var(--fs-xs); color: var(--text-body); background: var(--control-bg); }
 .vc-tag.line { background: none; border: 1px dashed var(--neutral-300); }
 .vc-scene { padding-top: var(--sp-3); border-top: 1px dashed var(--neutral-200); animation: rise .45s var(--ease) backwards; animation-delay: calc(var(--i) * 50ms); }
@@ -2308,16 +2301,19 @@ li[data-s="fail"] .vc-sl small { color: #c81e1e; }
 
 /* voice: the words light up as a sample plays; bars dance while it plays */
 .vc-regen { gap: var(--sp-3); padding: 14px; border-radius: 24px; }
-.vc-regen-g { display: grid; grid-template-columns: auto 1fr auto; gap: var(--sp-6); align-items: start; }
-.vc-regen .bt-chip { background: var(--neutral-0); height: 28px; font-size: var(--fs-sm); }
-.vc-regen .bt-chip[aria-checked="true"] { background: var(--secondary-500); }
-.vc-per { display: inline-flex; align-items: center; gap: 3px; }
-.vc-snip { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: var(--neutral-0); background: var(--primary-500); transition: scale var(--spring-pop-ms) var(--spring-pop), background .2s; }
-.vc-snip:hover { background: var(--primary-600); }
-.vc-snip:active { scale: .88; }
-.vc-range { --v: 50%; -webkit-appearance: none; appearance: none; width: 100%; height: 4px; margin: 10px 0 4px; border-radius: var(--r-full); background: linear-gradient(90deg, var(--primary-500) var(--v), var(--neutral-200) var(--v)); }
-.vc-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--neutral-0); box-shadow: 0 0 0 2px var(--primary-500); cursor: pointer; }
-.vc-range-l { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--tx-cap); }
+.vc-up { display: grid; grid-template-columns: 1fr 320px; gap: var(--sp-4); align-items: stretch; }
+.vc-up .vc-drop { justify-content: center; background: var(--neutral-0); border-color: var(--primary-200); }
+.vc-up-f { display: flex; flex-direction: column; gap: var(--sp-3); }
+.vc-up-f .vc-comp { background: var(--neutral-0); }
+.vc-up-f .vc-comp[aria-checked="true"] { background: var(--secondary-50); }
+.vc-up-f .vc-btn { align-self: flex-end; }
+.vc-up-err { font-size: var(--fs-sm); color: #dc2626; }
+.vc-clone .bt-steps { margin: 0 0 0 38px; }
+.vc-clone .bt-rf-wave { margin: var(--sp-2) 0; }
+.vc-clone-l { display: inline-block; animation: rise .4s var(--ease); }
+.vc-scene h3 .bt-rfb { align-self: center; }
+.vc-scene > .bt-rf { margin: var(--sp-2) 0; }
+.vc-raw { width: 100%; min-height: 560px; padding: var(--sp-4) 0; background: none; font-size: 17px; line-height: 1.8; resize: vertical; } /* no token between 16 and 22 px */
 .vc-rnote { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
 .vc-rnote svg { color: var(--primary-500); }
 .vc-read { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px dashed var(--neutral-200); }
