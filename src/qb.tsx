@@ -147,8 +147,11 @@ export function Builder({ onExit, onFull }: { onExit: (m: Made | null) => void; 
       <Summary {...{ step, kind, target, dept, generic, doms, cats, live, counts, est, total, validity: validity && hasVal, warns, review: fresh ? null : review }} />
     </div>
     {!(step === 5 && fresh) && <div className="vc-dock done"><div className="vc-go">
-      {!ok[step] && <span className="vc-next">{why}</span>}
-      <span className="vc-gow"><button className="bt-accept vc-gob" data-burst disabled={!ok[step]} onClick={e => burst(e.currentTarget, e).then(next)}>{Ico.spark(14)}{LABEL[step]}<Arrow /></button>
+      {!ok[step] && step !== 5 && <span className="vc-next">{why}</span>}
+      <span className="vc-gow"><button className="bt-accept vc-gob" data-burst disabled={!ok[step] && step !== 5} onClick={e => {
+        // Publish stays clickable: with questions left, it takes you to the first one instead (PDF: publish only when every slot is approved)
+        if (!ok[step]) { const left = review!.filter(q => q.st !== "ok").length; toast(`Approve the ${left} remaining question${left > 1 ? "s" : ""} first`); return document.querySelector(".qb-q:not(.done)")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        burst(e.currentTarget, e).then(next); }}>{Ico.spark(14)}{LABEL[step]}<Arrow /></button>
         {ok[step] && <span className="tip vc-go-tip" role="tooltip">Next: {NEXT[step]}</span>}</span>
     </div></div>}
     </>}
