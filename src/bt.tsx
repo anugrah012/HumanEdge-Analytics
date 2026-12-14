@@ -11,6 +11,9 @@ import { Card, DataTable, Overlay, Seg, toast, Txt, useAsync, type Col } from ".
 import { burst } from "./burst";
 import chime from "./assets/generate.mp3";
 import * as sfx from "./sfx";
+import { Builder, type Made } from "./qb";
+import { KINDS } from "./analytics/quiz";
+import type { Put } from "./main";
 
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const svg = (d: ReactNode, s = 16) => <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>;
@@ -89,16 +92,19 @@ export function Wave() {
 type Diff = "Easy" | "Medium" | "Hard";
 type Q = { q: string; opts: string[]; correct: number; why: string; diff: Diff; w: number };
 type Test = { name: string; desc: string; proctor: "no" | "yes"; show: "no" | "yes"; deadline: string; duration: string; score: string; content: "video" | "audio" | "text"; qs: Q[] };
-type Row = { name: string; title: string; purpose: string; n: number; diff: Diff; created: string; status: "Draft" | "Published" };
+type Row = Made & { created: string; page?: string };
 
 const PURPOSES = ["Baseline before training", "Hiring benchmark", "Promotion readiness", "Annual skills check"];
 const DIFFS: Diff[] = ["Easy", "Medium", "Hard"];
 
 const ROWS: Row[] = [
-  { name: "Teller Readiness Benchmark", title: "Teller", purpose: "Baseline before training", n: 10, diff: "Medium", created: "2026-11-28", status: "Published" },
-  { name: "Credit Analysis Fundamentals", title: "Credit Analyst", purpose: "Annual skills check", n: 10, diff: "Hard", created: "2026-11-21", status: "Published" },
-  { name: "Relationship Officer Baseline", title: "Relationship Officer", purpose: "Hiring benchmark", n: 5, diff: "Easy", created: "2026-11-14", status: "Draft" },
-  { name: "Branch Leadership Check", title: "Branch Manager", purpose: "Promotion readiness", n: 10, diff: "Medium", created: "2026-10-30", status: "Published" },
+  { name: "Teller Readiness Benchmark", title: "Teller", level: "L3", kind: "both", cats: "JKP · ACC · SJT", n: 30, created: "2026-11-28", status: "Published" },
+  { name: "Credit Analysis Fundamentals", title: "Credit Analyst", level: "L6", kind: "bench", cats: "NUM · JKP", n: 35, created: "2026-11-21", status: "Published" },
+  { name: "Relationship Officer Baseline", title: "Relationship Manager", level: "L5", kind: "both", cats: "COM · SJT · BEH", n: 44, created: "2026-11-14", status: "Draft" },
+  { name: "Branch Leadership Check", title: "Branch Manager", level: "L8", kind: "both", cats: "LOG · SJT · BEH", n: 40, created: "2026-10-30", status: "Published" },
+  { name: "Service Attitude Profile", title: "Customer Service Representative", level: "L2", kind: "psy", cats: "SJT · BEH", n: 36, created: "2026-10-22", status: "Published" },
+  // the trainee placement round lives on its own page (psy.tsx); its battery is fixed, so no question count here
+  { name: "Management Trainee Placement", title: "Management trainees", level: "Batch 2083-A", kind: "psy", cats: "7-module placement battery", n: 0, created: "2026-10-12", status: "Published", page: "psy" },
 ];
 const getRows = () => new Promise<Row[]>(r => setTimeout(() => r(ROWS), 500));
 
@@ -174,24 +180,34 @@ const blankQ = (): Q => ({ q: "", opts: ["", "", "", ""], correct: 0, why: "", d
 const blank = (): Test => ({ name: "", desc: "", proctor: "no", show: "no", deadline: "", duration: "", score: "", content: "video", qs: [blankQ()] });
 
 // ======================= page =======================
-export function BenchmarkPage() {
+// One entry for every test (client meeting: HR shouldn't go to two places). The kind is picked in the builder.
+const KIND_TABS: [string, string][] = [["", "All tests"], ["bench", "Benchmarking"], ["psy", "Psychometric"], ["both", "Combined"]];
+export function BenchmarkPage({ put }: { put: Put }) {
   const q = useAsync(getRows, []);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [build, setBuild] = useState(false), [made, setMade] = useState<Row[]>([]), [f, setF] = useState(""), [full, setFull] = useState(false);
   const cols: Col<Row>[] = [
-    { h: "Test", v: r => r.name, cell: r => <b className="bt-name">{r.name}</b>, sort: true },
-    { h: "For", v: r => r.title, sort: true },
-    { h: "Purpose", v: r => r.purpose },
-    { h: "Questions", v: r => r.n, sort: true },
-    { h: "Difficulty", v: r => r.diff, sort: true },
-    { h: "Created", v: r => r.created, cell: r => new Date(r.created).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), sort: true },
-    { h: "Status", v: r => r.status, cell: r => <span className={`chip ${r.status === "Published" ? "success" : "neutral"}`}>{r.status}</span> },
+    { h: "Test", v: r => `${r.name} ${r.title}`, cell: r => <div className="vc-t"><b>{r.name}</b><span>{r.title} · {r.level}</span></div>, sort: true },
+    { h: "Kind", v: r => KINDS[r.kind][0], cell: r => <span className={`qb-kind ${r.kind}`}>{KINDS[r.kind][0]}</span>, sort: true },
+    { h: "Categories", v: r => r.cats, cell: r => <span className="muted">{r.cats}</span> },
+    { h: "Questions", v: r => r.n, cell: r => r.n || <span className="muted">Fixed</span>, sort: true },
+    { h: "Created", v: r => r.created, cell: r => <span className="muted nosplit">{new Date(r.created).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>, sort: true },
+    { h: "Status", v: r => r.status, cell: r => <span className={`chip ${r.status === "Published" ? "success" : r.status === "In review" ? "org-chip-up" : "neutral"}`}>{r.status}</span> },
+    { h: "", v: () => "", cell: r => r.page ? <button className="btn-text vc-act" onClick={e => { e.stopPropagation(); put({ page: r.page! }, true); }}>Open</button> : null },
   ];
-  return <div className="bt-page">
-    <div className="grid"><Card className="c12" title="Benchmarking tests" sub="Tests that measure employees against their role" q={q} skeleton={320}
-      tools={<button className="btn-primary" data-burst onClick={e => burst(e.currentTarget, e).then(() => setOpen(true))}>{Ico.spark()}Create test</button>}>
-      {rows => <DataTable rows={rows} cols={cols} label="Benchmarking tests" sort0={5} desc0 />}</Card></div>
+  const builder = build && <Builder onFull={() => setFull(true)} onExit={m => { setBuild(false); setFull(false); if (m) setMade(x => [{ ...m, created: new Date().toISOString().slice(0, 10) }, ...x]); }} />;
+  // same tree position for the builder, so going full page keeps its state
+  return <>{!full && <div className="bt-page vc-page">
+    <div className="page-head">
+      <div><h1><Txt text="Assessments" /></h1><p><Txt text="Benchmarking and psychometric tests in one place. Pick the kind when you create one." delay={200} /></p></div>
+      <div className="head-actions">
+        <button className="vc-btn bt-jd" onClick={() => setOpen(true)}>{Ico.file()}From a Job Description</button>
+        <button className="bt-accept vc-new" data-burst onClick={e => burst(e.currentTarget, e).then(() => setBuild(true))}><Orb size={22} />Create Test</button></div>
+    </div>
+    <div className="grid"><Card className="c12" title="All tests" sub="Every benchmarking, psychometric and combined test" q={q} skeleton={320}
+      tools={<div className="vc-filter" role="tablist" aria-label="Filter by kind">{KIND_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={f === k} onClick={() => setF(k)}>{l}</button>)}</div>}>
+      {rows => <DataTable rows={[...made, ...rows].filter(r => !f || r.kind === f)} cols={cols} label="Tests" sort0={4} desc0 />}</Card></div>
     {open && <CreateTest onClose={() => setOpen(false)} />}
-  </div>;
+  </div>}{builder}</>;
 }
 
 // ======================= create drawer =======================

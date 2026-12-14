@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { IconHandle } from "@animateicons/react";
-import { BellIcon, BookOpenIcon, BrainIcon, CalendarIcon, ChartLineIcon, ChevronsLeftIcon, EllipsisIcon, LayoutGridIcon, ClapperboardIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon } from "@animateicons/react/lucide";
+import { BellIcon, BookOpenIcon, CalendarIcon, ChartLineIcon, ChevronsLeftIcon, EllipsisIcon, LayoutGridIcon, ClapperboardIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon } from "@animateicons/react/lucide";
 import "./styles.css";
 import * as api from "./analytics/service";
 import type { AnalyticsFilters } from "./analytics/service";
@@ -27,7 +27,7 @@ async function exportCsv(f: AnalyticsFilters) {
 }
 
 type AIcon = typeof BellIcon;
-const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Video Courses", ClapperboardIcon], ["Benchmarking Test", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Training Calendar", CalendarIcon], ["Publishing Notices", BellIcon], ["Psychometric Test", BrainIcon], ["Others", EllipsisIcon], ["Config", SettingsIcon]];
+const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Video Courses", ClapperboardIcon], ["Assessments", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Training Calendar", CalendarIcon], ["Publishing Notices", BellIcon], ["Others", EllipsisIcon], ["Config", SettingsIcon]];
 
 /** Icon keeps playing while hovered; stops on leave, or when `off` (e.g. the row becomes the selected one). */
 function useLoop(off?: boolean) {
@@ -61,7 +61,9 @@ function useQS() {
   return [qs, put] as const;
 }
 // Sidebar items that have a screen; the others do nothing yet.
-const PAGES: Record<string, string> = { Analytics: "", "Video Courses": "vc", "Benchmarking Test": "bt", KSA: "gap", "Org Hierarchy": "org", "Psychometric Test": "psy" };
+const PAGES: Record<string, string> = { Analytics: "", "Video Courses": "vc", Assessments: "bt", KSA: "gap", "Org Hierarchy": "org" }
+// Benchmarking and psychometric tests share one entry; the trainee placement round (psy) opens from its list.
+const navPage = (p: string) => p === "psy" ? "bt" : p;
 
 function App() {
   const [qs, put] = useQS();
@@ -86,7 +88,7 @@ function App() {
   const f: AnalyticsFilters = useMemo(() => ({ from, to, departments: [], roles: [], branches: [] }), [from, to]);
   const fk = JSON.stringify(f);
 
-  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Benchmarking Test" : page === "psy" ? "Psychometric Assessment" : page === "vc" ? "Video Courses" : "Analytics"} · HumanEdge`; }, [page]);
+  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Assessments" : page === "psy" ? "Psychometric Assessment" : page === "vc" ? "Video Courses" : "Analytics"} · HumanEdge`; }, [page]);
   const tab = qs.get("tab") ?? "engagement";
   const [shut, setShut] = useState(false);
   const menu = useLoop();
@@ -102,7 +104,7 @@ function App() {
     <div className="shell" data-collapsed={shut || undefined}>
       <aside className="sidebar" onMouseOver={point} onFocus={point} onMouseLeave={() => setHint(null)} onBlur={() => setHint(null)}>
         <div className="logo"><span className="logo-mark">h</span><span className="lb">human edge<i>.</i></span></div>
-        <nav className="nav" aria-label="Main">{NAV.map(([label, Ico]) => <NavItem key={label} label={label} Ico={Ico} current={label in PAGES && PAGES[label] === page}
+        <nav className="nav" aria-label="Main">{NAV.map(([label, Ico]) => <NavItem key={label} label={label} Ico={Ico} current={label in PAGES && PAGES[label] === navPage(page)}
           onClick={e => { e.preventDefault(); if (label in PAGES && PAGES[label] !== page) { const n = new URLSearchParams(); for (const k of ["from", "to"]) { const v = qs.get(k); if (v) n.set(k, v); } if (PAGES[label]) n.set("page", PAGES[label]); history.pushState(null, "", `?${n}`); dispatchEvent(new PopStateEvent("popstate")); } }} />)}</nav>
         <div className="nav-foot"><NavItem label="Chat" Ico={MessageSquareIcon} onClick={e => e.preventDefault()} />
           <span className="collapse-ico"><NavItem label={shut ? "Expand" : "Collapse"} Ico={ChevronsLeftIcon} onClick={flip} expanded={!shut} /></span></div>
@@ -114,7 +116,7 @@ function App() {
           <div className="topbar-right"><BellIcon size={22} className="ai" /><span className="avatar">JD</span></div>
         </header>
         <main className="content">
-          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : page === "bt" ? <BenchmarkPage /> : page === "psy" ? <PsyPage qs={qs} put={put} /> : page === "vc" ? <VideoPage qs={qs} put={put} /> : <>
+          {page === "gap" ? <GapPage qs={qs} put={put} f={f} fk={fk} /> : page === "org" ? <OrgPage qs={qs} put={put} /> : page === "bt" ? <BenchmarkPage put={put} /> : page === "psy" ? <PsyPage qs={qs} put={put} /> : page === "vc" ? <VideoPage qs={qs} put={put} /> : <>
           <div className="page-head">
             <div><h1><Txt text="Analytics" /></h1><p><Txt text="Monitor engagement, course progress and compliance across your learners" delay={200} /></p></div>
             <div className="head-actions">

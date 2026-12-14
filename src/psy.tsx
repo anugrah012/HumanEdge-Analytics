@@ -101,7 +101,7 @@ export function PsyPage({ qs, put }: { qs: URLSearchParams; put: Put }) {
         patch(t.id, { placed: dept, note: nt, snap }); toast(`${t.name} placed in ${dept}. Learning path updated.`);
       }} /> : <>
       <div className="page-head">
-        <div><h1><Txt text="Psychometric Assessment" /></h1><p><Txt text={`Placement fit for management trainees · Batch ${BATCH} · ${week}`} delay={200} /></p></div>
+        <div><nav className="vc-crumb" aria-label="Breadcrumb"><button className="btn-text" onClick={() => put({ page: "bt" }, true)}>{Ico.back()}Assessments</button></nav><h1><Txt text="Psychometric Assessment" /></h1><p><Txt text={`Placement fit for management trainees · Batch ${BATCH} · ${week}`} delay={200} /></p></div>
         <div className="head-actions">
           <select className="sel" aria-label="Batch" value={BATCH} onChange={() => {}}><option value={BATCH}>Batch {BATCH}</option></select>
           <select className="sel" aria-label="Test week" value={week} onChange={e => { note("Test week", week, e.target.value); setWeek(e.target.value); }}>{WEEKS.map(w => <option key={w}>{w}</option>)}</select>
