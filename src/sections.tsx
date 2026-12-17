@@ -3,6 +3,7 @@ import { Area, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, Responsi
 import * as api from "./analytics/service";
 import type { AnalyticsFilters, Granularity, RateRow } from "./analytics/service";
 import { fmtDuration, fmtNum, fmtPct, rate, weightedAvg } from "./analytics/calc";
+import { Ai, AiTop } from "./ai";
 import { Arrow, Bars, Card, Explain, Icon, CountUp, DataTable, Delta, Overlay, Seg, toast, Txt, useAsync, type Async, type Col } from "./ui";
 
 type P = { f: AnalyticsFilters; fk: string };
@@ -23,7 +24,7 @@ export function ChartTip({ active, payload, render }: { active?: boolean; payloa
 export function Dashboard({ f, fk }: P) {
   return (
     <div className="grid">
-      <ActiveUsers f={f} fk={fk} /><LoginFreq f={f} fk={fk} /><Devices f={f} fk={fk} /><TimeSpent f={f} fk={fk} /><Heatmap f={f} fk={fk} />
+      <AiTop /><ActiveUsers f={f} fk={fk} /><LoginFreq f={f} fk={fk} /><Devices f={f} fk={fk} /><TimeSpent f={f} fk={fk} /><Heatmap f={f} fk={fk} />
       <RateCards f={f} fk={fk} /><Funnel f={f} fk={fk} /><FirstActivity f={f} fk={fk} /><Compliance f={f} fk={fk} />
     </div>
   );
@@ -58,7 +59,8 @@ function ActiveUsers({ f, fk }: P) {
         how={<>A learner counts as active if they did at least one of these:<ul>{api.MEANINGFUL_ACTIONS.map(a => <li key={a}>{a}</li>)}</ul></>} />}
       sub={q.data && <span className="notes">{note("week", q.data.wau, "vs last week")}{note("month", q.data.mau, "vs last month")}</span>}
       tools={<Seg label="Granularity" value={g} onChange={setG} options={[["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]]} />}>
-      {d => (
+      {d => <>
+        <Ai card="active_users" />
         <div style={{ height: 260 }} role="img" aria-label={`Active users, ${fmtNum(d.series[d.series.length - 1].users)} in the latest period`}>
           <ResponsiveContainer>
             <ComposedChart data={d.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -76,7 +78,7 @@ function ActiveUsers({ f, fk }: P) {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
-      )}
+      </>}
     </Card>
   </>;
 }
@@ -136,6 +138,7 @@ function LoginFreq({ f, fk }: P) {
       sub={`High ≥ ${t.high} · Medium ${t.mediumMin}–${t.mediumMax} · Low ≤ ${t.low} logins / week`}
       info={<Explain what="How often learners log in, grouped into frequency bands." how="Average logins per week for each learner over the selected period." note="Select a segment to see its learners." />}>
       {d => <>
+        <Ai card="login_frequency" />
         <DonutLegend unit="learners" center="learners" data={meta.map(x => ({ name: x.label, v: d[x.k], c: x.color }))} onPick={i => setOpen(meta[i].k)} />
         {m && <LearnerDrawer f={f} seg={m.k} title={`${m.label} learners`} onClose={() => setOpen(null)} />}
       </>}
@@ -149,7 +152,7 @@ function Devices({ f, fk }: P) {
   return (
     <Card className="c6" q={q} skeleton={200} title="Mobile vs Desktop" sub="Share of sessions by device"
       info={<Explain what="Which devices learners use to access training." how="Share of sessions by device. iOS and Android count as Mobile; Windows, macOS and Linux count as Desktop." />}>
-      {d => <DonutLegend unit="sessions" center="sessions" data={[{ name: "Mobile", v: d.mobileSessions, c: "var(--primary-500)" }, { name: "Desktop", v: d.desktopSessions, c: "var(--secondary-500)" }]} />}
+      {d => <><Ai card="device_split" /><DonutLegend unit="sessions" center="sessions" data={[{ name: "Mobile", v: d.mobileSessions, c: "var(--primary-500)" }, { name: "Desktop", v: d.desktopSessions, c: "var(--secondary-500)" }]} /></>}
     </Card>
   );
 }
@@ -168,7 +171,7 @@ function TimeSpent({ f, fk }: P) {
         const key = metric === "total" ? "totalHours" : "avgHours";
         const list = [...d.byCourse].sort((a, b) => b[key] - a[key]).slice(0, 5);
         const max = Math.max(...list.map(c => c[key])), tot = list.reduce((s, c) => s + c[key], 0);
-        return <div className={byCourse ? "split" : "panel"}>
+        return <><Ai card="time_spent" /><div className={byCourse ? "split" : "panel"}>
           <div className="panel">
             <div className="stat-line">
               <span className="big"><CountUp value={d.avgHoursPerLearner.current} format={v => v.toFixed(1)} /></span>
@@ -200,7 +203,7 @@ function TimeSpent({ f, fk }: P) {
               </div>)}
             </div>
           </div>}
-        </div>;
+        </div></>;
       }}
     </Card>
   );
@@ -220,6 +223,7 @@ function Heatmap({ f, fk }: P) {
         const peak = d.findIndex(c => c.activeUsers === max);
         const step = (v: number) => (v === 0 ? 0 : Math.min(4, 1 + Math.floor((v / max) * 4 - 1e-9)));
         return <>
+          <Ai card="peak_usage" />
           <div className="heat" role="img" aria-label={`Peak usage ${DAY_FULL[d[peak].day]} ${hourLabel(d[peak].hour)}`}>
             {DAYS.map((day, r) => [
               <span key={day} className="heat-y">{day}</span>,
@@ -245,7 +249,7 @@ function Heatmap({ f, fk }: P) {
 }
 
 // ---------- 6 + 7. Course start / completion rate ----------
-function RateCard({ q, id, title, what, formula, toggle, color, dept }: { q: Async<api.StartCompletion>; id: string; title: string; what: string; formula: string; toggle: [string, string, (d: api.StartCompletion) => RateRow[]][]; color: string; dept: (d: api.StartCompletion) => RateRow[] }) {
+function RateCard({ ai, q, id, title, what, formula, toggle, color, dept }: { ai: string; q: Async<api.StartCompletion>; id: string; title: string; what: string; formula: string; toggle: [string, string, (d: api.StartCompletion) => RateRow[]][]; color: string; dept: (d: api.StartCompletion) => RateRow[] }) {
   const [by, setBy] = useState(toggle[0][0]);
   return (
     <Card id={id} className="c6 rate-card" q={q} skeleton={340} title={title} info={<Explain what={what} how={formula} />}
@@ -254,6 +258,7 @@ function RateCard({ q, id, title, what, formula, toggle, color, dept }: { q: Asy
         const tot = sum(dept(d)), overall = rate(tot.r, tot.a);
         const rows = toggle.find(t => t[0] === by)![2](d).map(r => ({ ...r, pct: rate(r.reached, r.assigned) })).sort((a, b) => (a.pct ?? -1) - (b.pct ?? -1));
         return <>
+          <Ai card={ai} />
           <div className="hero" style={{ ["--c" as string]: color }}>
             <Gauge pct={overall ?? 0} color={color} />
             <div><div className="big"><CountUp value={overall ?? 0} format={v => (tot.a ? `${v.toFixed(1)}%` : "—")} /></div><div className="muted">{fmtNum(tot.r)} of {fmtNum(tot.a)} assigned learners</div></div>
@@ -277,9 +282,9 @@ export function Gauge({ pct, color, track = "var(--neutral-100)", size = 132 }: 
 function RateCards({ f, fk }: P) {
   const q = useAsync(() => api.getStartCompletion(f), [fk]);
   return <>
-    <RateCard id="funnel-start" q={q} title="Course Start Rate" color="var(--primary-500)" what="Share of assigned learners who have started their course." formula="Learners who started ÷ Learners assigned × 100"
+    <RateCard ai="course_start_rate" id="funnel-start" q={q} title="Course Start Rate" color="var(--primary-500)" what="Share of assigned learners who have started their course." formula="Learners who started ÷ Learners assigned × 100"
       dept={d => d.byDepartment.start} toggle={[["dept", "By Department", d => d.byDepartment.start], ["role", "By Role", d => d.byRole.start]]} />
-    <RateCard id="funnel-completion" q={q} title="Course Completion Rate" color="var(--secondary-500)" what="Share of assigned learners who have finished their course." formula="Learners who completed ÷ Learners assigned × 100"
+    <RateCard ai="course_completion_rate" id="funnel-completion" q={q} title="Course Completion Rate" color="var(--secondary-500)" what="Share of assigned learners who have finished their course." formula="Learners who completed ÷ Learners assigned × 100"
       dept={d => d.byDepartment.completion} toggle={[["course", "By Course", d => d.byCourse.completion], ["role", "By Role", d => d.byRole.completion]]} />
   </>;
 }
@@ -298,7 +303,8 @@ function Funnel({ f, fk }: P) {
         const w = st.map(([, v]) => Math.max(30, (v / d.assigned) * 100));
         // colour rule per stage: none (gray) → partial (orange) → on track (blue) → achieved (green); white text
         const shade = ["#B5BAC4", "var(--st-warn)", "var(--st-track)", "var(--st-done)"];
-        return (
+        return <>
+          <Ai card="drop_off" />
           <div className="funnel" role="group" aria-label={`Funnel: ${fmtPct(rate(d.completed, d.assigned))} of assigned learners completed`}>
             {st.map(([label, v], i) => {
               const top = w[i], bot = w[i + 1] ?? w[i] /* last band: straight neck */, lost = i > 0 ? st[i - 1][1] - v : 0;
@@ -316,7 +322,7 @@ function Funnel({ f, fk }: P) {
             {/* ponytail: mock reuses the medium-frequency learner list for every stage. Real API returns learners per stage. */}
             {open && <LearnerDrawer f={f} seg="medium" title={`Learners who stopped at ${open}`} onClose={() => setOpen(null)} />}
           </div>
-        );
+        </>;
       }}
     </Card>
   );
@@ -337,6 +343,7 @@ function FirstActivity({ f, fk }: P) {
         const groups = [...(by === "branch" ? d.byBranch : d.byDepartment)].sort((a, b) => b.avgHours - a.avgHours);
         const max = Math.max(...groups.map(g => g.avgHours));
         return <>
+          <Ai card="first_activity" />
           <div className="hero" style={{ ["--c" as string]: "var(--c-orange)" }}>
             <span className="hero-icon"><Icon.calendar /></span>
             <div><div className="big">{fmtDuration(overall)}</div><div className="muted">avg across learners who started</div></div>
@@ -385,6 +392,7 @@ function Compliance({ f, fk }: P) {
         // lowest completion first: the courses an auditor asks about
         const courses = d.byCourse.map(c => ({ label: c.course, value: rate(c.completed, c.assigned), text: fmtPct(rate(c.completed, c.assigned)) })).sort((a, b) => (a.value ?? 0) - (b.value ?? 0));
         return <>
+          <Ai card="compliance_rate" />
           <div className="ring-wrap kpi-ring" role="img" aria-label={`${fmtPct(pct)} compliant: ${fmtNum(d.completed)} of ${fmtNum(d.assigned)}`}>
             <Gauge pct={pct ?? 0} color="var(--st-done)" track="var(--st-rail)" size={168} />
             <div className="center"><div className="kpi-h-value"><CountUp value={pct ?? 0} format={v => `${v.toFixed(1)}%`} /></div><div className="kpi-h-cap">compliant</div></div>
@@ -405,6 +413,7 @@ function Compliance({ f, fk }: P) {
       tools={<><input className="sel search" type="search" placeholder="Search" aria-label="Search overdue staff" value={search} onChange={e => setSearch(e.target.value)} />
         <select className="sel" aria-label="Department" value={dept} onChange={e => setDept(e.target.value)}><option value="">All departments</option>{api.DEPARTMENTS.map(x => <option key={x}>{x}</option>)}</select></>}>
       {d => <>
+        <Ai card="overdue_staff" />
         <DataTable label="Overdue staff" size={7} sort0={4} desc0 query={search} rows={d.overdue.filter(r => !dept || r.department === dept)}
           cols={[
             { h: "Learner", v: r => r.learner, cell: r => <b>{r.learner}</b>, sort: true }, { h: "Department", v: r => r.department, sort: true }, { h: "Mandatory Course", v: r => r.course, sort: true },

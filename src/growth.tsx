@@ -7,6 +7,7 @@ import type { AnalyticsFilters, SkillRecord } from "./analytics/service";
 import { avg, fmtNum, fmtPct, gaps, rate, type Gaps } from "./analytics/calc";
 import { Arrow, Bars, Card, Explain, Levels, CountUp, Txt, useAsync, type Async } from "./ui";
 import { ChartTip, Gauge, axis, shortDate } from "./sections";
+import { Ai, AiTop } from "./ai";
 
 type P = { f: AnalyticsFilters; fk: string };
 type Row = SkillRecord & Gaps;
@@ -57,7 +58,7 @@ export const TARGET_COVERAGE = 80; // % of staff at required level; client-confi
 // ======================= Learning Progress & Skill Growth =======================
 export function ProgressTab({ f, fk }: P) {
   const q = useRows(f, fk);
-  return <div className="grid"><LearningGain q={q} f={f} /><GapClosure q={q} /><LevelMovement q={q} /><CriticalCoverage f={f} fk={fk} /></div>;
+  return <div className="grid"><AiTop /><LearningGain q={q} f={f} /><GapClosure q={q} /><LevelMovement q={q} /><CriticalCoverage f={f} fk={fk} /></div>;
 }
 
 const LOW_SAMPLE = 5; // completions per bucket below which a trend point is flagged
@@ -93,6 +94,7 @@ function LearningGain({ q, f }: { q: Async<Row[]>; f: AnalyticsFilters }) {
         const ticks = Array.from({ length: Math.round((hi - lo) / 0.5) + 1 }, (_, i) => lo + i * 0.5);
         const label = (d: string) => (monthly ? monthName(d) : shortDate(d));
         return <>
+          <Ai card="learning_gain" />
           {trendOn
             ? <Kpi label="Period average gain" value={<CountUp value={avgGain} format={signed} />} unit="levels"
               caption={<>Period average · L{pre.toFixed(1)} before to L{post.toFixed(1)} after · {fmtNum(done.length)} completions</>} />
@@ -159,6 +161,7 @@ function GapClosure({ q }: { q: Async<Row[]> }) {
         const byComp = group(high, r => r.course).map(([k, rs]) => ({ k, n: rs.length })).sort((a, b) => b.n - a.n);
         if (!had.length) return <None>No closed assessments in this period</None>;
         return <>
+          <Ai card="gap_closure" />
           <div className="ring-wrap kpi-ring" role="img" aria-label={`${fmtPct(pct)} of gaps fully closed: ${fmtNum(closed)} of ${fmtNum(had.length)}`}>
             <Gauge pct={pct ?? 0} color="var(--st-done)" track="var(--st-rail)" size={168} />
             <div className="center"><div className="kpi-h-value"><CountUp value={pct ?? 0} format={pctFmt} /></div><div className="kpi-h-cap">gaps fully closed</div></div>
@@ -190,6 +193,7 @@ function LevelMovement({ q }: { q: Async<Row[]> }) {
         const groups = view.pick(done).map(([k, rs]) => ({ k, c: count(rs), n: rs.length })).sort((a, b) => a.c[0] / a.n - b.c[0] / b.n);
         const all = count(done);
         return <>
+          <Ai card="level_movement" />
           <div className="stack-rows">
             {groups.map((g, gi) => <div key={g.k} className="stack-row" style={{ ["--i" as string]: gi }}>
               <span className="label" title={g.k}>{g.k}</span>
@@ -228,6 +232,7 @@ function CriticalCoverage({ f, fk }: P) {
         const cell = (skill: string, dept?: string) => { const ps = list.filter(p => p.skill === skill && (!dept || p.dept === dept)); return { met: ps.filter(p => p.cur >= p.req).length, n: ps.length }; };
         const overall = rate(list.filter(p => p.cur >= p.req).length, list.length);
         return <>
+          <Ai card="critical_coverage" />
           <div className="kpi-line"><Kpi label="Staff at required level" value={<CountUp value={overall ?? 0} format={pctFmt} />} caption={`Across ${api.CRITICAL_SKILLS.length} critical skills`}
             aside={<div className="target" role="img" aria-label={`${fmtPct(overall)} of target ${TARGET_COVERAGE}%`}>
               <span className="target-bar"><span style={{ width: `${overall ?? 0}%` }} /><i style={{ left: `${TARGET_COVERAGE}%` }} /></span>

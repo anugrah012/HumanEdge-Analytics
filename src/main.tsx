@@ -15,6 +15,7 @@ import { PsyPage } from "./psy";
 import { VideoPage } from "./vc";
 import { IdpPage } from "./idp";
 import { LcaPage } from "./lca";
+import { AiProvider, insightRows, loadEngagement, loadProgress, useAiPref } from "./ai";
 import { startMotion } from "./motion";
 import { burst, startBurst } from "./burst";
 
@@ -22,10 +23,11 @@ const TABS: [string, string, () => ReactNode][] = [["engagement", "Engagement & 
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-// Export = the overdue-staff list (audit-facing, spec §6).
-async function exportCsv(f: AnalyticsFilters) {
-  const c = await api.getCompliance(f);
-  downloadCsv(`overdue-staff-${f.from}_${f.to}.csv`, [["Learner", "Department", "Mandatory Course", "Due Date", "Days Overdue"], ...(c?.overdue ?? []).sort((a, b) => b.daysOverdue - a.daysOverdue).map(r => [r.learner, r.department, r.course, r.dueDate, r.daysOverdue])]);
+// Export = the overdue-staff list (audit-facing, spec §6). While AI insights are on, both tabs' insights follow it.
+async function exportCsv(f: AnalyticsFilters, ai: boolean) {
+  const [c, e, p] = await Promise.all([api.getCompliance(f), ai ? loadEngagement(f) : null, ai ? loadProgress(f) : null]);
+  downloadCsv(`overdue-staff-${f.from}_${f.to}.csv`, [["Learner", "Department", "Mandatory Course", "Due Date", "Days Overdue"], ...(c?.overdue ?? []).sort((a, b) => b.daysOverdue - a.daysOverdue).map(r => [r.learner, r.department, r.course, r.dueDate, r.daysOverdue]),
+    ...(ai ? insightRows([...(e ?? []), ...(p ?? [])]) : [])]);
 }
 
 type AIcon = typeof BellIcon;
@@ -92,6 +94,7 @@ function App() {
 
   useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Assessments" : page === "psy" ? "Psychometric Assessment" : page === "vc" ? "Video Courses" : page === "idp" ? "Development Plans" : page === "lca" ? "Learning Curves" : "Analytics"} · HumanEdge`; }, [page]);
   const tab = qs.get("tab") ?? "engagement";
+  const [ai, setAi] = useAiPref();
   const [shut, setShut] = useState(false);
   const menu = useLoop();
   const flip = (e: MouseEvent) => { e.preventDefault(); setShut(v => !v); };
@@ -122,14 +125,15 @@ function App() {
           <div className="page-head">
             <div><h1><Txt text="Analytics" /></h1><p><Txt text="Monitor engagement, course progress and compliance across your learners" delay={200} /></p></div>
             <div className="head-actions">
+              <button className="switch" role="switch" aria-checked={ai} onClick={() => setAi(!ai)}>AI insights<span className="switch-track" aria-hidden /></button>
               <Period f={f} put={put} />
-              <button className="btn-primary" data-burst onClick={e => burst(e.currentTarget, e).then(() => exportCsv(f))}>Export <Icon.download /></button>
+              <button className="btn-primary" data-burst onClick={e => burst(e.currentTarget, e).then(() => exportCsv(f, ai))}>Export <Icon.download /></button>
             </div>
           </div>
           <div className="tabs" role="tablist" aria-label="Analytics views">
             {TABS.map(([k, l, Ico]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => put({ tab: k === "engagement" ? "" : k })}><Ico />{l}</button>)}
           </div>
-          {tab === "progress" ? <ProgressTab f={f} fk={fk} /> :<Dashboard f={f} fk={fk} />}
+          <AiProvider tab={tab} f={f} fk={fk} on={ai}>{tab === "progress" ? <ProgressTab f={f} fk={fk} /> : <Dashboard f={f} fk={fk} />}</AiProvider>
           </>}
         </main>
       </div>
