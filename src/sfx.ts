@@ -4,14 +4,14 @@
 //   pulse  faint C5/E5 pulse when the segmented tabs (Content Type) land or the correct option is picked (secondary bus, 60%)
 //   done   a resolve chord at the end (secondary bus)
 let ctx: AudioContext | null = null, out: GainNode | null = null, typ: GainNode | null = null, sec: GainNode | null = null, verb: ConvolverNode | null = null, noise: AudioBuffer | null = null;
-let pulse = false, next = 0, quiet = 0;
+let pulse = false, next = 0, quiet = 0, muted = false;
 const TOCK_GAP = 1.4; // seconds of silence after a tock; lower = more frequent
 
 /** Call from a click: browsers only allow audio to start inside a user gesture. */
 export function unlock() {
   if (ctx) { ctx.resume(); return; }
   ctx = new AudioContext();
-  out = ctx.createGain(); out.gain.value = 0.8;
+  out = ctx.createGain(); out.gain.value = muted ? 0 : 0.8;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
   out.connect(comp).connect(ctx.destination);
   typ = ctx.createGain(); typ.gain.value = 0.65; typ.connect(out);
@@ -117,3 +117,49 @@ export function applied() {
   tone(261.63, t, .05, .5, .01, false);
   [1318.5, 1661.2, 1975.5, 2637].forEach((f, i) => bell(f, t + .04 + i * .05, .03));
 }
+
+// ---------- onboarding walk (src/onboard.tsx): additive, nothing above changes ----------
+/** Sound off/on for every synthesised sound (they all run through `out`). */
+export function setMuted(m: boolean) { muted = m; if (out) out.gain.value = m ? 0 : 0.8; }
+let hissBuf: AudioBuffer | null = null;
+function hiss(t: number, d: number, f0: number, f1: number, v: number) {
+  if (!hissBuf) { hissBuf = ctx!.createBuffer(1, ctx!.sampleRate, ctx!.sampleRate); const n = hissBuf.getChannelData(0); for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1; }
+  const src = ctx!.createBufferSource(), bp = ctx!.createBiquadFilter(), g = ctx!.createGain();
+  src.buffer = hissBuf; bp.type = "bandpass"; bp.Q.value = .9;
+  bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + d);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + d * .45); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  src.connect(bp).connect(g).connect(sec!); src.start(t); src.stop(t + d + .05);
+}
+/** The camera moves to the next room: a soft air sweep. */
+export function whoosh() { if (ctx) hiss(ctx.currentTime, .9, 280, 1500, .07); }
+function drop(t: number, v: number) {
+  const o = ctx!.createOscillator(), g = ctx!.createGain();
+  o.frequency.setValueAtTime(1150, t); o.frequency.exponentialRampToValueAtTime(520, t + .09);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .005); g.gain.exponentialRampToValueAtTime(.0001, t + .3);
+  o.connect(g).connect(sec!); g.connect(verb!); o.start(t); o.stop(t + .35);
+}
+/** A way in is picked: a water drop and two fading echoes, one per ring of the ripple. */
+export function ripple() { if (!ctx) return; const t = ctx.currentTime; drop(t, .08); drop(t + .16, .035); drop(t + .32, .015); }
+/** A fact lights up on its dot-matrix plate: a quick run of LED clicks, after `wait` seconds. */
+export function led(wait = 0) {
+  if (!ctx) return;
+  for (let i = 0; i < 12; i++) {
+    const t = ctx.currentTime + wait + i * .028 + Math.random() * .01, src = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = noise; bp.type = "bandpass"; bp.frequency.value = 3400 + Math.random() * 1200; bp.Q.value = 2;
+    g.gain.setValueAtTime(.035, t); g.gain.exponentialRampToValueAtTime(.0001, t + .02);
+    src.connect(bp).connect(g).connect(typ!); src.start(t); src.stop(t + .03);
+  }
+}
+/** The lift rides up: a soft rising glide, then a floor chime. */
+export function rise(wait = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + wait, o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(660, t + 1.3);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.03, t + .3); g.gain.exponentialRampToValueAtTime(.0001, t + 1.4);
+  o.connect(g).connect(sec!); o.start(t); o.stop(t + 1.45);
+  bell(1318.5, t + 1.35, .04);
+}
+/** A wrong answer: a low, soft thud (never a buzzer). */
+export function thud(wait = 0) { if (!ctx) return; const t = ctx.currentTime + wait; tone(150, t, .08, .22, .004, false); tone(98, t, .05, .26, .004, false); }
+/** The READY stamp lands: a thud and a bright bell. */
+export function stamp(wait = 0) { if (!ctx) return; thud(wait); bell(1760, ctx.currentTime + wait + .04, .035); }

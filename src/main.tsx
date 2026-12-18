@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { IconHandle } from "@animateicons/react";
-import { BellIcon, BookOpenIcon, ChartLineIcon, ChartSplineIcon, ChevronsLeftIcon, EllipsisIcon, LayoutGridIcon, ListChecksIcon, ClapperboardIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon } from "@animateicons/react/lucide";
+import { BellIcon, BookOpenIcon, ChartLineIcon, ChartSplineIcon, ChevronsLeftIcon, DoorOpenIcon, LayoutGridIcon, ListChecksIcon, ClapperboardIcon, MenuIcon, MessageSquareIcon, NetworkIcon, SettingsIcon, TargetIcon } from "@animateicons/react/lucide";
 import "./styles.css";
 import * as api from "./analytics/service";
 import type { AnalyticsFilters } from "./analytics/service";
@@ -15,6 +15,7 @@ import { PsyPage } from "./psy";
 import { VideoPage } from "./vc";
 import { IdpPage } from "./idp";
 import { LcaPage } from "./lca";
+import { OnboardPage } from "./onboard";
 import { AiProvider, insightRows, loadEngagement, loadProgress, useAiPref } from "./ai";
 import { startMotion } from "./motion";
 import { burst, startBurst } from "./burst";
@@ -31,7 +32,7 @@ async function exportCsv(f: AnalyticsFilters, ai: boolean) {
 }
 
 type AIcon = typeof BellIcon;
-const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Video Courses", ClapperboardIcon], ["Assessments", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Development Plans", ListChecksIcon], ["Learning Curves", ChartSplineIcon], ["Others", EllipsisIcon], ["Config", SettingsIcon]];
+const NAV: [string, AIcon][] = [["Dashboard", LayoutGridIcon], ["Video Courses", ClapperboardIcon], ["Assessments", BookOpenIcon], ["KSA", TargetIcon], ["Org Hierarchy", NetworkIcon], ["Analytics", ChartLineIcon], ["Development Plans", ListChecksIcon], ["Learning Curves", ChartSplineIcon], ["Onboarding", DoorOpenIcon], ["Config", SettingsIcon]];
 
 /** Icon keeps playing while hovered; stops on leave, or when `off` (e.g. the row becomes the selected one). */
 function useLoop(off?: boolean) {
@@ -65,7 +66,7 @@ function useQS() {
   return [qs, put] as const;
 }
 // Sidebar items that have a screen; the others do nothing yet.
-const PAGES: Record<string, string> = { Analytics: "", "Video Courses": "vc", Assessments: "bt", KSA: "gap", "Org Hierarchy": "org", "Development Plans": "idp", "Learning Curves": "lca" }
+const PAGES: Record<string, string> = { Analytics: "", "Video Courses": "vc", Assessments: "bt", KSA: "gap", "Org Hierarchy": "org", "Development Plans": "idp", "Learning Curves": "lca", Onboarding: "ob" }
 // Benchmarking and psychometric tests share one entry; the trainee placement round (psy) opens from its list.
 const navPage = (p: string) => p === "psy" ? "bt" : p;
 
@@ -92,7 +93,7 @@ function App() {
   const f: AnalyticsFilters = useMemo(() => ({ from, to, departments: [], roles: [], branches: [] }), [from, to]);
   const fk = JSON.stringify(f);
 
-  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Assessments" : page === "psy" ? "Psychometric Assessment" : page === "vc" ? "Video Courses" : page === "idp" ? "Development Plans" : page === "lca" ? "Learning Curves" : "Analytics"} · HumanEdge`; }, [page]);
+  useEffect(() => { document.title = `${page === "gap" ? "Knowledge Gap Analysis" : page === "org" ? "Organization Info" : page === "bt" ? "Assessments" : page === "psy" ? "Psychometric Assessment" : page === "vc" ? "Video Courses" : page === "idp" ? "Development Plans" : page === "lca" ? "Learning Curves" : page === "ob" ? "Onboarding" : "Analytics"} · HumanEdge`; }, [page]);
   const tab = qs.get("tab") ?? "engagement";
   const [ai, setAi] = useAiPref();
   const [shut, setShut] = useState(false);
@@ -104,6 +105,9 @@ function App() {
     const a = (e.target as HTMLElement).closest("a"), r = a?.getBoundingClientRect();
     setHint(a && r ? { t: a.textContent ?? "", y: r.top + r.height / 2 } : null);
   };
+
+  // Onboarding takes the whole screen: no sidebar or top bar, a Dashboard button top left brings you back.
+  if (page === "ob") return <><OnboardPage qs={qs} onExit={() => put({ page: "", name: "", team: "", join: "" }, true)} />{toastMsg && <div className="toast" role="status">{toastMsg}</div>}</>;
 
   return (
     <div className="shell" data-collapsed={shut || undefined}>

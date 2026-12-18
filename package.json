@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test src/analytics/calc.test.ts src/analytics/psy.test.ts src/analytics/quiz.test.ts src/analytics/idp.test.ts src/analytics/lca.test.ts src/analytics/insights.test.ts",
+    "test": "node --experimental-strip-types --test src/analytics/calc.test.ts src/analytics/psy.test.ts src/analytics/quiz.test.ts src/analytics/idp.test.ts src/analytics/lca.test.ts src/analytics/insights.test.ts src/analytics/onboard.test.ts",
     "export": "EXPORT=1 npm run build && node export.mjs"
   },
   "dependencies": {

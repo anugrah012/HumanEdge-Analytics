@@ -84,7 +84,6 @@ export function Ai({ card }: { card: string }) {
         {x.actions.map(a => <button key={a.label} className="btn-ghost org-btn" aria-label={a.label} onClick={() => setAct(a)}><Roll t={a.label} /></button>)}
       </div>}
       <div className="ai-foot">
-        <span className="ai-tag">AI-generated · {day(x.generatedAt)}</span>
         <button className="btn-text" onClick={() => setWhy(true)}>Why this?</button>
         <span className="ai-fb">
           <button className={`icon-btn has-tip${fb === "up" ? " on" : ""}`} aria-pressed={fb === "up"} aria-label="Helpful" onClick={() => rate("up")}>{thumb()}<span className="tip" aria-hidden>Helpful</span></button>
@@ -128,7 +127,7 @@ function Why({ x, onClose }: { x: Insight; onClose: () => void }) {
       <dl className="ai-facts">{x.facts.map(f => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
       <dl className="ai-dl"><dt>How it's calculated</dt><dd>{x.formula}</dd>
         <dt>Confidence</dt><dd>{x.lowData ? "Not enough data for a reliable read" : `${Math.round(x.confidence * 100)}%${x.confidence < EARLY ? " (early signal)" : ""}, based on how much data the card holds`}</dd></dl>
-      <p className="ai-tag">AI-generated on {day(x.generatedAt)} · rules v1. Numbers come from the dashboard; AI only writes the words.</p>
+      <p className="ai-tag">Updated {day(x.generatedAt)} · numbers come from the dashboard.</p>
     </div>
   </Overlay>;
 }
